@@ -305,7 +305,7 @@ export function displayResults(users: BuscadorUser[], query: string = ""): void 
     if (sucursalBtn && wrap) {
       if (sucursales.length > 1) {
         for (const s of sucursales) {
-          const text = s.name ? `${s.code} — ${s.name}` : s.code;
+          const text = s.name ? `${s.code}: ${s.name}` : s.code;
           const btn = sucursalBtn.cloneNode(true) as HTMLElement;
           btn.setAttribute("data-copy-value", s.code);
           btn.setAttribute("data-copy-label-default", text);
@@ -317,7 +317,7 @@ export function displayResults(users: BuscadorUser[], query: string = ""): void 
         sucursalBtn.remove();
       } else if (sucursales.length === 1) {
         const s = sucursales[0];
-        const text = s.name ? `${s.code} — ${s.name}` : s.code;
+        const text = s.name ? `${s.code}: ${s.name}` : s.code;
         sucursalBtn.setAttribute("data-copy-value", s.code);
         sucursalBtn.setAttribute("data-copy-label-default", text);
         sucursalBtn.setAttribute("aria-label", `Copiar NIS ${s.code}`);
@@ -326,7 +326,7 @@ export function displayResults(users: BuscadorUser[], query: string = ""): void 
         if (label) label.textContent = text;
       } else if (sucursal) {
         const valorCompleto = sucursalNombre
-          ? `${sucursal} — ${sucursalNombre}`
+          ? `${sucursal}: ${sucursalNombre}`
           : sucursal;
         sucursalBtn.setAttribute("data-copy-value", valorCompleto);
         sucursalBtn.setAttribute("data-copy-label-default", valorCompleto);

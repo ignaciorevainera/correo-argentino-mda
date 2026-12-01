@@ -112,8 +112,10 @@ test.describe.serial("Papelera de borrados recuperables", () => {
     await setSessionCookie(page.context(), admin.signedSessionId);
     await page.goto("/admin/papelera");
 
-    page.on("dialog", (d) => d.accept());
     await page.getByRole("button", { name: "Restaurar" }).first().click();
+    const confirmRestore = page.locator("#confirm-dialog");
+    await expect(confirmRestore).toBeVisible();
+    await confirmRestore.getByRole("button", { name: "Confirmar" }).click();
     await page.waitForURL(/toast_type=success/);
 
     // La oficina vuelve a existir con el mismo code

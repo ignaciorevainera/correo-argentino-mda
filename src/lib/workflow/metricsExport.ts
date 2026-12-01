@@ -61,8 +61,8 @@ export function buildMetricsCsv(metrics: AutomationMetrics): string {
     ["Tiempo trabajado", "Casos con días activos", String(metrics.time.sampleActive)],
     ["Tiempo trabajado", "Mediana días activos", days(metrics.time.medianActiveDays)],
     ["Tiempo trabajado", "Mediana días sin actividad", days(metrics.time.medianIdleDays)],
-    ["Ritmo", "Finalizadas por semana", String(metrics.pace.finalizedPerWeek ?? "—")],
-    ["Ritmo", "Semanas para vaciar el WIP", String(metrics.pace.etaWeeks ?? "—")],
+    ["Ritmo", "Finalizadas por semana", String(metrics.pace.finalizedPerWeek ?? "-")],
+    ["Ritmo", "Semanas para vaciar el WIP", String(metrics.pace.etaWeeks ?? "-")],
     ["Progreso", "Casos con progreso", String(metrics.progress.withData)],
     ["Progreso", "Avance promedio", pct(metrics.progress.average)],
     ["Progreso", "Estancados", String(metrics.progress.stalled)],
@@ -275,7 +275,7 @@ function svgDonut(
       `<rect x="${lx}" y="${ly - 8}" width="9" height="9" rx="2" fill="${color}" />`,
     );
     parts.push(
-      `<text x="${lx + 14}" y="${ly}" font-family="Arial, sans-serif" font-size="11" fill="${C.body}">${esc(slice.label)} — ${slice.value} (${pctValue}%)</text>`,
+      `<text x="${lx + 14}" y="${ly}" font-family="Arial, sans-serif" font-size="11" fill="${C.body}">${esc(slice.label)}: ${slice.value} (${pctValue}%)</text>`,
     );
     ly += 16;
   });
@@ -367,7 +367,7 @@ export function buildMetricsSvg(
       label: "Ritmo de cierre",
       value:
         metrics.pace.finalizedPerWeek === null
-          ? "—"
+          ? "-"
           : `${metrics.pace.finalizedPerWeek}/sem`,
       sub:
         metrics.pace.etaWeeks === null

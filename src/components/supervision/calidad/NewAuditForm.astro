@@ -1704,6 +1704,7 @@ const returnUrl = `${cleanBase}supervision/calidad-operadores?month=${encodeURIC
   import { actions } from "astro:actions";
   import { getCleanBase } from "@lib/baseUrl";
   import { showToast, type ToastType } from "@lib/toastClient";
+  import { showConfirmDialog } from "@lib/confirmDialog";
   import { calculateMultiChannelAuditScores } from "@lib/qualityCalculator";
   import type { EvaluationParameter } from "@/types/quality";
   import { matchApprovedTitle, cleanHtmlText } from "@/lib/titleNormalizer";
@@ -1996,9 +1997,9 @@ const returnUrl = `${cleanBase}supervision/calidad-operadores?month=${encodeURIC
     });
 
     const btnBack = document.getElementById("btn-back-evaluations");
-    btnBack?.addEventListener("click", (e) => {
+    btnBack?.addEventListener("click", async (e) => {
       if (isFormDirty && !isSubmitting) {
-        if (!confirm("Hay cambios sin guardar en la evaluación. ¿Deseás salir de todas formas?")) {
+        if (!(await showConfirmDialog("Hay cambios sin guardar en la evaluación. ¿Deseás salir de todas formas?"))) {
           e.preventDefault();
         }
       }
@@ -3155,7 +3156,7 @@ function evaluateOrthographyRule(title: string, description: string) {
         if (json.reclamoSignal?.detected && json.reclamoSignal.suggestedMode === "reclamo") {
           if (aiReclamoEvidence) {
             aiReclamoEvidence.textContent = json.reclamoSignal.evidence
-              ? `“${json.reclamoSignal.evidence}” — ${json.reclamoSignal.rationale || ""}`
+              ? `“${json.reclamoSignal.evidence}”: ${json.reclamoSignal.rationale || ""}`
               : json.reclamoSignal.rationale || "";
           }
           aiReclamoBanner?.classList.remove("hidden");
@@ -4125,7 +4126,7 @@ function evaluateOrthographyRule(title: string, description: string) {
       if (btnDeleteAudit) {
         btnDeleteAudit.addEventListener("click", async () => {
           if (!initialAuditData.id) return;
-          if (confirm("¿Estás seguro de que querés eliminar esta auditoría?")) {
+          if (await showConfirmDialog("¿Estás seguro de que querés eliminar esta auditoría?")) {
             const originalHtml = btnDeleteAudit.innerHTML;
             btnDeleteAudit.setAttribute("disabled", "true");
             btnDeleteAudit.innerHTML = '<span class="loading loading-spinner loading-xs"></span> Eliminando…';

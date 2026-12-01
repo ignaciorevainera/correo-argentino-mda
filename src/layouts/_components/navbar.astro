@@ -171,33 +171,51 @@ const latestChangelogDate = userIsLoggedIn ? ((await getLatestChangelogDate()) |
         }
       </div>
 
-      <!-- Toggle dark mode -->
-      <label class="btn btn-ghost btn-circle swap swap-rotate group">
-        <input
-          id="theme-toggle"
-          type="checkbox"
-          class="theme-controller"
-          data-toggle-theme="dark,light"
-          data-act-class="ACTIVECLASS"
-          value="dark"
-          aria-label="Activar modo oscuro"
-        />
-
-        <Icon
-          name="boxicons:sun-filled"
-          class="swap-off group-hover:transform-[scale(1.1)]"
-          size={20}
-          aria-hidden="true"
-          is:inline
-        />
-        <Icon
-          name="boxicons:moon-filled"
-          class="swap-on group-hover:transform-[scale(1.1)]"
-          size={20}
-          aria-hidden="true"
-          is:inline
-        />
-      </label>
+      <!-- Selector de tema: claro / oscuro / sistema -->
+      <div class="dropdown dropdown-end">
+        <button
+          type="button"
+          tabindex="0"
+          class="btn btn-ghost btn-circle group"
+          aria-label="Elegir tema"
+          title="Elegir tema"
+        >
+          <Icon
+            name="boxicons:sun-filled"
+            class="theme-icon-light group-hover:transform-[scale(1.1)]"
+            size={20}
+            aria-hidden="true"
+            is:inline
+          />
+          <Icon
+            name="boxicons:moon-filled"
+            class="theme-icon-dark group-hover:transform-[scale(1.1)]"
+            size={20}
+            aria-hidden="true"
+            is:inline
+          />
+        </button>
+        <ul
+          tabindex="0"
+          class="dropdown-content menu bg-base-100 border-base-300 z-50 mt-2 w-40 rounded-box border p-2 shadow-lg"
+        >
+          <li>
+            <button type="button" data-theme-option="light" aria-pressed="false">
+              Claro
+            </button>
+          </li>
+          <li>
+            <button type="button" data-theme-option="dark" aria-pressed="false">
+              Oscuro
+            </button>
+          </li>
+          <li>
+            <button type="button" data-theme-option="system" aria-pressed="true">
+              Sistema
+            </button>
+          </li>
+        </ul>
+      </div>
 
       <!-- User button -->
       {
@@ -442,6 +460,25 @@ const latestChangelogDate = userIsLoggedIn ? ((await getLatestChangelogDate()) |
   .login-aura-hover:hover::after {
     opacity: 1;
   }
+
+  .theme-icon-dark {
+    display: none;
+  }
+  [data-theme="dark"] .theme-icon-light {
+    display: none;
+  }
+  [data-theme="dark"] .theme-icon-dark {
+    display: inline-flex;
+  }
+
+  .theme-option-active {
+    background-color: color-mix(
+      in oklab,
+      var(--color-base-content) 10%,
+      transparent
+    );
+    color: var(--color-base-content);
+  }
 </style>
 
 <script>
@@ -461,8 +498,8 @@ const latestChangelogDate = userIsLoggedIn ? ((await getLatestChangelogDate()) |
     const lastRead = localStorage.getItem("portal_mda_changelog_last_read") || "";
     if (!lastRead || lastRead < latest) {
       badge.classList.remove("hidden");
-      trigger.setAttribute("aria-label", "Novedades del portal — hay novedades sin leer");
-      trigger.setAttribute("title", "Novedades del portal — hay novedades sin leer");
+      trigger.setAttribute("aria-label", "Novedades del portal: hay novedades sin leer");
+      trigger.setAttribute("title", "Novedades del portal: hay novedades sin leer");
     } else {
       badge.classList.add("hidden");
       trigger.setAttribute("aria-label", "Novedades del portal");
