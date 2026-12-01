@@ -9,8 +9,8 @@ import { isSectionVisibleSync } from "./lib/helpdeskAccess";
 import { resolveUrl } from "./lib/url";
 import { getCleanBase } from "./lib/baseUrl";
 import { jsonError } from "@lib/apiResponse";
-import { KB_CATEGORIAS_PATH, isCategoryFormKbPath } from "@lib/kbRedirects";
-import { checkRateLimit, RATE_LIMITS } from "./lib/rateLimit";
+import { KB_CATEGORIAS_PATH } from "@lib/kbRedirects";
+import { checkRateLimit, KB_WRITE_THROTTLE_MESSAGE, RATE_LIMITS } from "./lib/rateLimit";
 import { resolveClientIp } from "@lib/clientIp";
 import {
   resolveSessionUser,
@@ -30,9 +30,6 @@ const PUBLIC_API_PREFIXES = ["/api/icons/"];
 // `/generador-firmas` es pública por diseño (sección que debe funcionar sin
 // login) y `/404` se sirve sin sesión. Cualquier otra página exige sesión.
 const PUBLIC_PAGE_PATHS = new Set(["/404", "/generador-firmas"]);
-
-const KB_WRITE_THROTTLE_MESSAGE =
-  "Demasiadas operaciones. Probá en unos minutos.";
 
 function isWriteMethod(method: string): boolean {
   return !READ_METHODS.has(method);
@@ -146,28 +143,6 @@ function applyRateLimit(
         resolveUrl(
           `${KB_CATEGORIAS_PATH}?toast_msg=${message}&toast_type=error`,
         ),
-      );
-    }
-  }
-
-  if (method === "POST" && isCategoryFormKbPath(relativePath)) {
-    const identifier =
-      locals.user.id > 0
-        ? `u:${locals.user.id}`
-        : `ip:${clientAddress ?? "unknown"}`;
-    const result = checkRateLimit(
-      `kb-article-write:${identifier}`,
-      RATE_LIMITS.kbArticleWrite,
-    );
-    if (!result.ok) {
-      const message = encodeURIComponent(KB_WRITE_THROTTLE_MESSAGE);
-      if (locals.user.id === 0) {
-        return redirect(
-          resolveUrl(`/login?toast_msg=${message}&toast_type=error`),
-        );
-      }
-      return redirect(
-        resolveUrl(`${relativePath}?toast_msg=${message}&toast_type=error`),
       );
     }
   }

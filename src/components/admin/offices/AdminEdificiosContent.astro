@@ -121,7 +121,7 @@ const baseNoSlash = getBaseNoSlash();
                 {group.key}
               </span>
               <span class="text-base-content/60 block text-xs">
-                {group.members[0]?.provinceCode || "—"}
+                {group.members[0]?.provinceCode || "-"}
               </span>
             </div>
             <input
@@ -161,6 +161,8 @@ const baseNoSlash = getBaseNoSlash();
 </PageContainer>
 
 <script>
+  import { showConfirmDialog } from "@lib/confirmDialog";
+
   function initEdificiosSelection() {
     const applyButton =
       document.querySelector<HTMLButtonElement>("#edificios-apply");
@@ -233,7 +235,7 @@ const baseNoSlash = getBaseNoSlash();
         })),
       };
 
-      const confirmed = window.confirm(
+      const confirmed = await showConfirmDialog(
         `Se van a unificar ${payload.groups.length} edificio${payload.groups.length === 1 ? "" : "s"} y sobrescribir la dirección de ${totalOffices} oficina${totalOffices === 1 ? "" : "s"}. ¿Continuás?`,
       );
       if (!confirmed) return;

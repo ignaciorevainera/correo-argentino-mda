@@ -219,7 +219,7 @@ test.describe("Vista de estadísticas de terminales", () => {
     await page.selectOption("#stats-marca", "dell");
     await expect(
       page.locator('[data-kpi="total"] [data-kpi-value]'),
-    ).not.toHaveText("—");
+    ).not.toHaveText("-");
     await page.waitForTimeout(800);
     expect(endpointRequests).toHaveLength(2);
   });
@@ -245,7 +245,7 @@ test.describe("Vista de estadísticas de terminales", () => {
     await page.waitForTimeout(800);
 
     expect(statuses.filter((s) => s === 429)).toHaveLength(0);
-    await expect(total).not.toHaveText("—");
+    await expect(total).not.toHaveText("-");
     await expect(page.locator("[data-chart-empty]:visible")).toHaveCount(0);
   });
 

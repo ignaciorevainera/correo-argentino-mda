@@ -4,6 +4,7 @@ import { Icon } from "astro-icon/components";
 import CatalogSoftBadge from "./CatalogSoftBadge.astro";
 import { decryptData } from "@lib/encryption";
 import CopyButton from "@components/ui/CopyButton.astro";
+import DisclosureButton from "@components/ui/DisclosureButton.astro";
 import { resolveUrl } from "@lib/url";
 import { iconExists } from "@lib/storage";
 import ActionButton from "@components/ui/ActionButton.astro";
@@ -110,7 +111,7 @@ const searchText = [
             decoding="async"
           />
         ) : (
-          <Icon name="boxicons:cube" class="text-base-content/40 h-8 w-8" />
+          <Icon name="boxicons:cube" class="text-base-content/40" size={32} />
         )
       }
     </div>
@@ -142,16 +143,13 @@ const searchText = [
 
         {
           hasSensitiveData && (
-            <details class="group/creds mt-1.5 w-full">
-              <summary class="btn btn-xs w-full list-none justify-start select-none">
-                <Icon name="boxicons:key" size={14} class="shrink-0" />
-                <span class="group-open/creds:hidden">
-                  Mostrar credenciales
-                </span>
-                <span class="hidden group-open/creds:inline">
-                  Ocultar credenciales
-                </span>
-              </summary>
+            <DisclosureButton
+              openLabel="Mostrar credenciales"
+              closeLabel="Ocultar credenciales"
+              icon="boxicons:key"
+              iconSize={14}
+              class="mt-1.5 w-full"
+            >
               <div class="bg-base-200 mt-2 w-full space-y-1.5 rounded p-2 text-xs">
                 {visibleMetaItems.map((meta) => {
                   return (
@@ -229,7 +227,7 @@ const searchText = [
                   );
                 })}
               </div>
-            </details>
+            </DisclosureButton>
           )
         }
       </div>

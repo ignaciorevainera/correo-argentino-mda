@@ -19,6 +19,7 @@ import {
   timeToMinutes,
 } from "./utils";
 import { resolveInitialMonth } from "./initialMonth";
+import { shouldRebuildAfterCellEdit } from "./patchDecision";
 import {
   updateButtonGroupState,
   STATUS_FILTER_CONFIGS,
@@ -702,7 +703,7 @@ function findLiveMonthlyCell(
  * stats) y las celdas de cobertura de los días afectados. Si algún nodo o
  * marcador no está (vista desincronizada), cae al rebuild completo.
  */
-function patchAfterCellEdit(operatorId: number, dates: string[]): void {
+function patchAfterCellEdit(operatorId: number, date: string): void {
   const op = state.cronoData.find((o) => o.id === operatorId);
   const tbody = document.getElementById("monthly-tbody");
   const tfoot = document.getElementById("monthly-tfoot");
@@ -719,18 +720,14 @@ function patchAfterCellEdit(operatorId: number, dates: string[]): void {
     return;
   }
 
-  const cells: { td: HTMLElement; date: string }[] = [];
-  for (const date of dates) {
-    const td = tbody.querySelector<HTMLElement>(
-      `td[data-cell-op="${operatorId}"][data-cell-date="${date}"]`,
-    );
-    if (!td) {
-      renderMonthly();
-      return;
-    }
-    cells.push({ td, date });
+  const td = tbody.querySelector<HTMLElement>(
+    `td[data-cell-op="${operatorId}"][data-cell-date="${date}"]`,
+  );
+  if (!td) {
+    renderMonthly();
+    return;
   }
-  const tr = cells[0].td.closest("tr");
+  const tr = td.closest("tr");
   if (!tr) {
     renderMonthly();
     return;
@@ -752,16 +749,14 @@ function patchAfterCellEdit(operatorId: number, dates: string[]): void {
 
   const tpl = document.createElement("template");
 
-  // 1. Celdas editadas (mismo markup que renderMonthly).
-  for (const { td, date } of cells) {
-    tpl.innerHTML = buildMonthlyCellHtml(op, date, rowIndex).html.trim();
-    const fresh = tpl.content.firstElementChild as HTMLElement | null;
-    if (!fresh) {
-      renderMonthly();
-      return;
-    }
-    td.replaceWith(fresh);
+  // 1. Celda editada (mismo markup que renderMonthly).
+  tpl.innerHTML = buildMonthlyCellHtml(op, date, rowIndex).html.trim();
+  const fresh = tpl.content.firstElementChild as HTMLElement | null;
+  if (!fresh) {
+    renderMonthly();
+    return;
   }
+  td.replaceWith(fresh);
 
   // 2. Arranque de la fila: nombre + badges de violación + stats.
   const rowStart = buildMonthlyRowStartHtml(op, {
@@ -783,26 +778,24 @@ function patchAfterCellEdit(operatorId: number, dates: string[]): void {
   const hadViolation = tr.classList.contains("bg-error/2");
   tr.classList.toggle("bg-error/2", rowStart.showViolation);
 
-  // 3. Cobertura de los días afectados (recalculada in situ).
-  for (const { date } of cells) {
-    const coverageTd = tfoot.querySelector<HTMLElement>(
-      `td[data-coverage-date="${date}"]`,
-    );
-    if (!coverageTd) {
-      renderMonthly();
-      return;
-    }
-    tpl.innerHTML = buildMonthlyCoverageCellHtml({
-      date,
-      ...countDailyCoverage(date),
-    }).trim();
-    const fresh = tpl.content.firstElementChild as HTMLElement | null;
-    if (!fresh) {
-      renderMonthly();
-      return;
-    }
-    coverageTd.replaceWith(fresh);
+  // 3. Cobertura del día afectado (recalculada in situ).
+  const coverageTd = tfoot.querySelector<HTMLElement>(
+    `td[data-coverage-date="${date}"]`,
+  );
+  if (!coverageTd) {
+    renderMonthly();
+    return;
   }
+  tpl.innerHTML = buildMonthlyCoverageCellHtml({
+    date,
+    ...countDailyCoverage(date),
+  }).trim();
+  const freshCoverage = tpl.content.firstElementChild as HTMLElement | null;
+  if (!freshCoverage) {
+    renderMonthly();
+    return;
+  }
+  coverageTd.replaceWith(freshCoverage);
 
   // El badge de violación puede cambiar el alto de la fila: reajustar el
   // filler para que el tfoot siga clavado al fondo (igual que renderMonthly).
@@ -871,11 +864,18 @@ function updateCellStatus(cell: HTMLElement, newStatus: string): void {
         (postCoverage.licenses > state.maxLicenseOverlapLimit);
 
     if (
-      overlapCrossed ||
-      prevCritical !== postCritical ||
       opId == null ||
-      !matchesStatusFilter(op, getDatesArrayForCurrentMonth()) ||
-      state.activeSort === "entry-time"
+      shouldRebuildAfterCellEdit({
+        overlapCrossed,
+        prevCritical,
+        postCritical,
+        operatorId: opId,
+        matchesStatusFilter: matchesStatusFilter(
+          op,
+          getDatesArrayForCurrentMonth(),
+        ),
+        activeSort: state.activeSort,
+      })
     ) {
       // El cambio de criticidad toca el th del día, el solapamiento de
       // licencias toca celdas de OTROS operadores, perder la membresía del
@@ -884,7 +884,7 @@ function updateCellStatus(cell: HTMLElement, newStatus: string): void {
       // nada de eso se puede reproducir con un parche de celdas → rebuild.
       renderMonthly();
     } else {
-      patchAfterCellEdit(opId, [date]);
+      patchAfterCellEdit(opId, date);
     }
   }
 

@@ -35,6 +35,15 @@ export const rolesMatrix: RoleMatrixFeature[] = [
     admin: true,
   },
   {
+    feature: "Ver Estadísticas de Oficinas",
+    icon: "boxicons:bar-chart-big-filled",
+    agent: false,
+    referent: false,
+    team_leader: false,
+    supervisor: true,
+    admin: true,
+  },
+  {
     feature: "Ver Enlaces",
     icon: "boxicons:git-branch-filled",
     agent: true,

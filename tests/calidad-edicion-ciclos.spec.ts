@@ -160,15 +160,14 @@ test("Eliminar una auditoria la borra y redirige", async ({ page, context }) => 
   const btnDelete = page.locator("#btn-delete-audit");
   await expect(btnDelete).toBeVisible();
 
-  let confirmado = false;
-  page.on("dialog", async (d) => {
-    confirmado = true;
-    await d.accept();
-  });
-
   await btnDelete.click();
+
+  const confirmDialog = page.locator("#confirm-dialog");
+  await expect(confirmDialog).toBeVisible();
+  await expect(confirmDialog).toContainText("eliminar esta auditoría");
+  await confirmDialog.getByRole("button", { name: "Confirmar" }).click();
+
   await expect(page).toHaveURL(/\/supervision\/calidad-operadores(?!\/nueva)/, { timeout: 20000 });
-  expect(confirmado, "debe pedir confirmacion antes de borrar").toBe(true);
 
   const after = await db.select().from(qualityAudits).where(eq(qualityAudits.id, auditId));
   expect(after.length, "la auditoria debe estar borrada").toBe(0);
