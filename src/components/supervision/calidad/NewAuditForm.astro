@@ -2759,14 +2759,17 @@ function evaluateOrthographyRule(title: string, description: string) {
       setFetchLoading(btnFetchInvgate, true);
 
       // El endpoint resuelve el operador desde agentId cuando viene en la URL.
-      const agentId = formAgentSelect?.value ? `&agentId=${encodeURIComponent(formAgentSelect.value)}` : "";
+      const params: Record<string, string> = {
+        channel: "invgate_ticket",
+        id,
+        source: "invgate",
+      };
+      if (formAgentSelect?.value) {
+        params.agentId = formAgentSelect.value;
+      }
 
       try {
-        const { ok, data: d, error } = await fetchMetadata({
-          channel: "invgate_ticket",
-          id,
-          source: `invgate${agentId}`,
-        });
+        const { ok, data: d, error } = await fetchMetadata(params);
 
         if (!ok) {
           showNotification(error || "No se encontró el ticket en InvGate. Revisá el número.", "error");
@@ -2875,15 +2878,17 @@ function evaluateOrthographyRule(title: string, description: string) {
 
       try {
         const channel = source === "wise" ? (formChannelType?.value || "wise_call") : "invgate_ticket";
-        const agentId = formAgentSelect?.value ? `&agentId=${encodeURIComponent(formAgentSelect.value)}` : "";
-        const querySource = source === "wise" ? "wise" : `invgate${agentId}`;
-
-        const { ok, data: d, error } = await fetchMetadata({
+        const params: Record<string, string> = {
           channel,
           id,
-          source: querySource,
+          source: source === "wise" ? "wise" : "invgate",
           raw: "1",
-        });
+        };
+        if (source !== "wise" && formAgentSelect?.value) {
+          params.agentId = formAgentSelect.value;
+        }
+
+        const { ok, data: d, error } = await fetchMetadata(params);
 
         if (!ok || !d) {
           modalLoading?.classList.add("hidden");
