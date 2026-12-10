@@ -12,6 +12,9 @@ import {
   extractExportFingerprint,
   computeYtdSummaryFromCsv,
   computeYtdSummary,
+  computeLinearTrend,
+  isValidPersistedReport,
+  YTD_SCHEMA_VERSION,
 } from "./ytdRequests";
 
 describe("parseInvgateDate", () => {
@@ -119,14 +122,22 @@ describe("computeYtdSummary", () => {
     const summary = computeYtdSummary(rows, metadata, now);
     assert.equal(summary.year, 2026);
     assert.equal(summary.monthsElapsed, 3);
+    assert.equal(summary.closedMonthsCount, 2);
+    assert.equal(summary.closedTotalYtd, 3);
     assert.equal(summary.totalYtd, 6);
-    assert.equal(summary.monthlyAverage, 2);
+    assert.equal(summary.monthlyAverage, 2); // Math.round(3 / 2) sobre meses cerrados
     assert.equal(summary.hasDateBreakdown, true);
     assert.equal(summary.monthlyBreakdown.length, 3);
     assert.deepEqual(
       summary.monthlyBreakdown.map((m) => m.count),
       [2, 1, 3],
     );
+    assert.equal(summary.monthlyBreakdown[2].isPartial, true);
+    assert.equal(summary.monthlyBreakdown[2].diffFromAvg, null);
+    assert.ok(summary.currentMonthProjection);
+    assert.equal(summary.currentMonthProjection.dayOfMonth, 20);
+    assert.equal(summary.currentMonthProjection.daysInMonth, 31);
+    assert.equal(summary.currentMonthProjection.projectedCount, Math.round((3 / 20) * 31));
   });
 
   it("handles missing creation date column gracefully by computing overall YTD average", () => {
@@ -179,11 +190,12 @@ describe("computeYtdSummary", () => {
     assert.equal(findSourceColumnId(metadata), "source");
     const summary = computeYtdSummary(rows, metadata, now);
     assert.equal(summary.hasSourceBreakdown, true);
+    assert.equal(summary.closedMonthsCount, 1);
     assert.equal(summary.totalYtd, 4);
     assert.equal(summary.sourceBreakdown.length, 3);
     assert.equal(summary.sourceBreakdown[0].source, "Web");
     assert.equal(summary.sourceBreakdown[0].count, 2);
-    assert.equal(summary.sourceBreakdown[0].monthlyAverage, 1);
+    assert.equal(summary.sourceBreakdown[0].monthlyAverage, 2); // 2 en 1 mes cerrado
     assert.equal(summary.sourceBreakdown[0].sharePercent, 50);
   });
 });
@@ -202,7 +214,8 @@ describe("parseCsvExport", () => {
 
     const summary = computeYtdSummary(rows, metadata, new Date(2026, 1, 25));
     assert.equal(summary.totalYtd, 3);
-    assert.equal(summary.monthlyAverage, 2); // Math.round(3 / 2)
+    assert.equal(summary.closedMonthsCount, 1);
+    assert.equal(summary.monthlyAverage, 1); // Math.round(1 / 1) sobre meses cerrados
     assert.equal(summary.hasDateBreakdown, true);
     assert.equal(summary.hasSourceBreakdown, true);
     assert.equal(summary.sourceBreakdown.length, 3);
@@ -360,5 +373,237 @@ describe("computeYtdSummaryFromCsv", () => {
     assert.equal(rebuilt.summary.totalYtd, 4);
     assert.equal(rebuilt.closedSnapshot?.closedThroughMonth, 3);
     assert.deepEqual(rebuilt.closedSnapshot?.countsByMonth, [1, 1, 1]);
+  });
+});
+
+describe("channelTrend6m", () => {
+  it("computes last 6 closed months within the same year excluding current month", () => {
+    const now = new Date(2026, 11, 10); // 10 Dic 2026 -> Jun..Nov
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+      { id: "source", label: "Origen" },
+    ];
+    const rows = [
+      { incident_id: 1, created_at: "2026-06-10 10:00:00", source: "Web" },
+      { incident_id: 2, created_at: "2026-07-10 10:00:00", source: "Web" },
+      { incident_id: 3, created_at: "2026-08-10 10:00:00", source: "Web" },
+      { incident_id: 4, created_at: "2026-09-10 10:00:00", source: "Web" },
+      { incident_id: 5, created_at: "2026-10-10 10:00:00", source: "Web" },
+      { incident_id: 6, created_at: "2026-11-10 10:00:00", source: "Web" },
+      { incident_id: 7, created_at: "2026-11-12 10:00:00", source: "Teléfono" },
+      // Diciembre (mes en curso) debe excluirse de channelTrend6m
+      { incident_id: 8, created_at: "2026-12-05 10:00:00", source: "Web" },
+    ];
+
+    const summary = computeYtdSummary(rows, metadata, now);
+    assert.equal(summary.channelTrend6m.hasFullWindow, true);
+    assert.deepEqual(
+      summary.channelTrend6m.months.map((m) => m.label),
+      ["Jun", "Jul", "Ago", "Sep", "Oct", "Nov"],
+    );
+    const web = summary.channelTrend6m.series.find((s) => s.source === "Web");
+    assert.ok(web);
+    assert.deepEqual(web.counts, [1, 1, 1, 1, 1, 1]);
+  });
+
+  it("handles year boundary rolling 6 closed months without polluting totalYtd", () => {
+    const now = new Date(2027, 1, 15); // 15 Feb 2027 -> Ago 26..Ene 27
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+      { id: "source", label: "Origen" },
+    ];
+    const rows = [
+      { incident_id: 1, created_at: "2026-08-05 10:00:00", source: "Web" },
+      { incident_id: 2, created_at: "2026-09-05 10:00:00", source: "Web" },
+      { incident_id: 3, created_at: "2026-10-05 10:00:00", source: "Web" },
+      { incident_id: 4, created_at: "2026-11-05 10:00:00", source: "Web" },
+      { incident_id: 5, created_at: "2026-12-05 10:00:00", source: "Web" },
+      { incident_id: 6, created_at: "2027-01-05 10:00:00", source: "Web" },
+      { incident_id: 7, created_at: "2027-02-05 10:00:00", source: "Web" },
+    ];
+
+    const summary = computeYtdSummary(rows, metadata, now);
+    assert.equal(summary.totalYtd, 2); // Solo 2027
+    assert.equal(summary.channelTrend6m.hasFullWindow, true);
+    assert.deepEqual(
+      summary.channelTrend6m.months.map((m) => m.label),
+      ["Ago 26", "Sep 26", "Oct 26", "Nov 26", "Dic 26", "Ene"],
+    );
+  });
+
+  it("trims leading empty months when export has fewer than 6 closed months", () => {
+    const now = new Date(2026, 2, 10); // 10 Mar 2026 -> solo Ene y Feb tienen datos
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+      { id: "source", label: "Origen" },
+    ];
+    const rows = [
+      { incident_id: 1, created_at: "2026-01-10 10:00:00", source: "Web" },
+      { incident_id: 2, created_at: "2026-02-10 10:00:00", source: "Web" },
+      { incident_id: 3, created_at: "2026-03-05 10:00:00", source: "Web" },
+    ];
+
+    const summary = computeYtdSummary(rows, metadata, now);
+    assert.equal(summary.channelTrend6m.hasFullWindow, false);
+    assert.deepEqual(
+      summary.channelTrend6m.months.map((m) => m.label),
+      ["Ene", "Feb"],
+    );
+  });
+
+  it("groups channels, normalizes Mail to Correo, and computes deltaPercent and direction", () => {
+    const now = new Date(2026, 3, 10); // Abr 2026 -> Ene, Feb, Mar cerrados
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+      { id: "source", label: "Origen" },
+    ];
+    const rows = [
+      // Web: 10 -> 10 -> 12 (+20%, up)
+      ...Array.from({ length: 10 }, (_, i) => ({
+        incident_id: i + 1,
+        created_at: "2026-01-10 10:00:00",
+        source: "Web",
+      })),
+      ...Array.from({ length: 10 }, (_, i) => ({
+        incident_id: 100 + i,
+        created_at: "2026-02-10 10:00:00",
+        source: "Web",
+      })),
+      ...Array.from({ length: 12 }, (_, i) => ({
+        incident_id: 200 + i,
+        created_at: "2026-03-10 10:00:00",
+        source: "Web",
+      })),
+      // Mail / Correo: 10 -> 10 -> 8 (-20%, down)
+      ...Array.from({ length: 10 }, (_, i) => ({
+        incident_id: 300 + i,
+        created_at: "2026-01-10 10:00:00",
+        source: "Mail",
+      })),
+      ...Array.from({ length: 10 }, (_, i) => ({
+        incident_id: 400 + i,
+        created_at: "2026-02-10 10:00:00",
+        source: "Correo",
+      })),
+      ...Array.from({ length: 8 }, (_, i) => ({
+        incident_id: 500 + i,
+        created_at: "2026-03-10 10:00:00",
+        source: "Mail",
+      })),
+      // Otros canales (API + Chat)
+      { incident_id: 601, created_at: "2026-01-10 10:00:00", source: "API" },
+      { incident_id: 602, created_at: "2026-03-10 10:00:00", source: "Chat" },
+    ];
+
+    const summary = computeYtdSummary(rows, metadata, now);
+    const { series } = summary.channelTrend6m;
+    assert.equal(series.some((s) => s.source === "Otros canales"), false);
+
+    const web = series.find((s) => s.source === "Web");
+    assert.ok(web);
+    assert.equal(web.total, 32);
+    assert.equal(web.monthlyAverage, 11);
+    assert.equal(web.deltaPercent, 18.8);
+    assert.equal(web.vsPrevMonthPercent, 20);
+    assert.equal(web.direction, "up");
+
+    const correo = series.find((s) => s.source === "Correo");
+    assert.ok(correo);
+    assert.equal(correo.total, 28);
+    assert.equal(correo.deltaPercent, -21.4);
+    assert.equal(correo.direction, "down");
+  });
+
+  it("returns deltaPercent null for single month and handles leading zero with OLS without NaN", () => {
+    const single = computeLinearTrend([42]);
+    assert.equal(single.deltaPercent, null);
+    assert.equal(single.slopePerMonth, null);
+    assert.equal(single.direction, "flat");
+
+    const fromZero = computeLinearTrend([0, 10, 20, 30]);
+    assert.equal(fromZero.slopePerMonth, 10);
+    assert.equal(fromZero.deltaPercent, 200);
+    assert.equal(fromZero.direction, "up");
+
+    const now = new Date(2026, 2, 10); // Ene, Feb
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+      { id: "source", label: "Origen" },
+    ];
+    const rows = [
+      { incident_id: 1, created_at: "2026-01-10 10:00:00", source: "Web" },
+      { incident_id: 2, created_at: "2026-02-10 10:00:00", source: "Web" },
+      { incident_id: 3, created_at: "2026-02-11 10:00:00", source: "Teléfono" },
+    ];
+
+    const summary = computeYtdSummary(rows, metadata, now);
+    const tel = summary.channelTrend6m.series.find((s) => s.source === "Teléfono");
+    assert.ok(tel);
+    assert.deepEqual(tel.counts, [0, 1]);
+    assert.equal(tel.slopePerMonth, 1);
+    assert.equal(tel.deltaPercent, 200);
+    assert.equal(tel.direction, "up");
+  });
+
+  it("computes OLS trend accurately on real-like 6-month series", () => {
+    const res = computeLinearTrend([8595, 9650, 9762, 10066, 9588, 9432]);
+    assert.equal(res.slopePerMonth, 122.9);
+    assert.equal(res.monthlyRatePercent, 1.3);
+    assert.equal(res.deltaPercent, 6.5);
+    assert.equal(res.direction, "up");
+  });
+
+  it("validates persisted cache schemaVersion and channelTrend6m presence", () => {
+    const valid = {
+      schemaVersion: YTD_SCHEMA_VERSION,
+      report: {
+        configured: true,
+        viewId: null,
+        sourceType: "export" as const,
+        dataSource: "invgate" as const,
+        fetchedAt: new Date().toISOString(),
+        summary: computeYtdSummary([], [], new Date(2026, 5, 10)),
+      },
+      exportFingerprint: null,
+      closedSnapshot: null,
+      refreshAfterMs: Date.now() + 10000,
+    };
+    assert.equal(isValidPersistedReport(valid, 2026), true);
+    assert.equal(isValidPersistedReport({ ...valid, schemaVersion: 2 }, 2026), false);
+    assert.equal(
+      isValidPersistedReport(
+        {
+          ...valid,
+          report: {
+            ...valid.report,
+            summary: { ...valid.report.summary, channelTrend6m: undefined as never },
+          },
+        },
+        2026,
+      ),
+      false,
+    );
+  });
+
+  it("reuses ClosedMonthsSnapshot in computeYtdSummaryFromCsv preserving channelTrend6m", () => {
+    const csv =
+      "ID,Origen,Fecha de creación\n" +
+      '1,Web,"05/01/2026, 09:00"\n' +
+      '2,Teléfono,"15/01/2026, 10:00"\n' +
+      '3,Web,"10/02/2026, 12:00"\n' +
+      '4,Mail,"05/03/2026, 09:30"\n';
+
+    const mar = new Date(2026, 2, 20);
+    const full = computeYtdSummaryFromCsv(csv, mar, null);
+    assert.ok(full.closedSnapshot);
+    assert.ok(full.closedSnapshot.closedWindowCountsByMonthAndSource);
+
+    const incremental = computeYtdSummaryFromCsv(csv, mar, full.closedSnapshot);
+    assert.deepEqual(incremental.summary.channelTrend6m, full.summary.channelTrend6m);
   });
 });
