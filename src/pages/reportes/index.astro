@@ -166,6 +166,7 @@ let ytdMetrics = {
   totalYtd: 0,
   monthlyAverage: 0,
   monthsElapsed: new Date().getMonth() + 1,
+  closedMonthsCount: 0,
 };
 try {
   const ytdReport = await getYtdRequestsReport();
@@ -175,6 +176,7 @@ try {
     totalYtd: ytdReport.summary.totalYtd,
     monthlyAverage: ytdReport.summary.monthlyAverage,
     monthsElapsed: ytdReport.summary.monthsElapsed,
+    closedMonthsCount: ytdReport.summary.closedMonthsCount,
   };
 } catch {
   // Fallback seguro
@@ -640,10 +642,12 @@ const quickShortcuts = [
               </div>
               <div class="flex items-baseline justify-between py-1">
                 <span class="text-base-content/70 text-sm">
-                  Meses transcurridos
+                  {ytdMetrics.closedMonthsCount > 0 ? "Meses cerrados" : "Meses transcurridos"}
                 </span>
                 <span class="text-base-content font-mono text-sm font-bold">
-                  {ytdMetrics.monthsElapsed}
+                  {ytdMetrics.closedMonthsCount > 0
+                    ? ytdMetrics.closedMonthsCount
+                    : ytdMetrics.monthsElapsed}
                 </span>
               </div>
             </div>
