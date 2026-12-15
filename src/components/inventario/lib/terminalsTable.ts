@@ -45,6 +45,10 @@ export function getTerminalSort(): {
   return { sortBy: currentSortBy, sortOrder: currentSortOrder };
 }
 
+export function setTerminalSearch(search: string): void {
+  currentSearch = search;
+}
+
 export function setTerminalSort(
   sortBy: string | null,
   sortOrder: SortDirection | null,

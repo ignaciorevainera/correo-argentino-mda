@@ -285,9 +285,12 @@ export function initOfficeTable(): void {
 
   const searchInput =
     document.querySelector<HTMLInputElement>("#office-search");
+  const urlParams = new URLSearchParams(window.location.search);
+  if (searchInput && urlParams.has("search")) {
+    searchInput.value = urlParams.get("search") || "";
+  }
   currentSearch = searchInput?.value.trim() || "";
 
-  const urlParams = new URLSearchParams(window.location.search);
   currentSortBy = urlParams.get("sortBy");
   currentSortOrder = (urlParams.get("sortOrder") as "asc" | "desc") || null;
 
