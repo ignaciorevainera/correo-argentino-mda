@@ -268,6 +268,24 @@ export function displayResults(users: BuscadorUser[], query: string = ""): void 
     updateCardCopyButton(".user-card-telefono-btn", user.telefono);
     updateCardCopyButton(".user-card-email-btn", user.email, query);
 
+    const copiarTodoBtn = clone.querySelector(
+      ".user-card-copiar-todo-btn",
+    ) as HTMLElement | null;
+    if (copiarTodoBtn) {
+      const bloque = [
+        `Usuario: ${user.usuario || "-"}`,
+        `Nombre: ${user.nombre || "-"}`,
+        `DNI: ${user.dni || "-"}`,
+        `Interno: ${user.interno || "-"}`,
+      ].join("\n");
+      copiarTodoBtn.setAttribute("data-copy-value", bloque);
+      copiarTodoBtn.setAttribute("data-copy-label-default", "copiar");
+      copiarTodoBtn.setAttribute(
+        "aria-label",
+        "Copiar datos del usuario",
+      );
+    }
+
     if (usernameKey) {
       if (netUserCache.has(usernameKey)) {
         updateCardCopyButton(
