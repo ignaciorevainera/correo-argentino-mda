@@ -12,6 +12,7 @@ import { eq, sql, isNotNull } from "drizzle-orm";
 import { getCategoryCatalogReport } from "@lib/categories/service";
 import { getHelpdesksReport } from "@lib/helpdesks/service";
 import { getWorkflowReport } from "@lib/workflows/service";
+import { getYtdRequestsReport } from "@lib/invgate/ytdRequests";
 
 const cleanBase = getCleanBase();
 
@@ -155,7 +156,36 @@ try {
   // Fallback seguro
 }
 
+// 7. Solicitudes YTD (InvGate)
+let ytdMetrics = {
+  configured: false,
+  year: new Date().getFullYear(),
+  totalYtd: 0,
+  monthlyAverage: 0,
+  monthsElapsed: new Date().getMonth() + 1,
+  closedMonthsCount: 0,
+};
+try {
+  const ytdReport = await getYtdRequestsReport();
+  ytdMetrics = {
+    configured: ytdReport.configured,
+    year: ytdReport.summary.year,
+    totalYtd: ytdReport.summary.totalYtd,
+    monthlyAverage: ytdReport.summary.monthlyAverage,
+    monthsElapsed: ytdReport.summary.monthsElapsed,
+    closedMonthsCount: ytdReport.summary.closedMonthsCount,
+  };
+} catch {
+  // Fallback seguro
+}
+
 const quickShortcuts = [
+  {
+    title: "Solicitudes del año",
+    href: "reportes/solicitudes-ytd",
+    icon: "boxicons:trending-up",
+    tone: "bg-secondary/10 text-secondary",
+  },
   {
     title: "Árbol de Categorías",
     href: "reportes/categorias",
@@ -567,6 +597,55 @@ const quickShortcuts = [
                   max="100"
                   aria-label="Porcentaje de procesos de automatización completados"
                 ></progress>
+              </div>
+            </div>
+          </MetricBentoWidget>
+
+          <!-- Widget 7: Solicitudes del año (InvGate) -->
+          <MetricBentoWidget
+            title="Solicitudes del año"
+            category="InvGate"
+            href="reportes/solicitudes-ytd"
+            icon="boxicons:trending-up"
+            iconTone="text-secondary"
+            iconBoxTone="bg-secondary/10"
+            badge={ytdMetrics.configured ? `${ytdMetrics.year}` : "Sin configurar"}
+            badgeTone="badge-soft badge-secondary"
+          >
+            <div class="space-y-3 text-sm">
+              <div
+                class="border-base-200/50 flex items-baseline justify-between border-b py-1"
+              >
+                <span class="text-base-content/70 text-sm">
+                  Promedio mensual
+                </span>
+                <span class="text-secondary font-mono text-sm font-bold">
+                  {ytdMetrics.configured
+                    ? `${ytdMetrics.monthlyAverage.toLocaleString("es-AR")} / mes`
+                    : "-"}
+                </span>
+              </div>
+              <div
+                class="border-base-200/50 flex items-baseline justify-between border-b py-1"
+              >
+                <span class="text-base-content/70 text-sm">
+                  Total en {ytdMetrics.year}
+                </span>
+                <span class="text-base-content font-mono text-sm font-bold">
+                  {ytdMetrics.configured
+                    ? ytdMetrics.totalYtd.toLocaleString("es-AR")
+                    : "-"}
+                </span>
+              </div>
+              <div class="flex items-baseline justify-between py-1">
+                <span class="text-base-content/70 text-sm">
+                  {ytdMetrics.closedMonthsCount > 0 ? "Meses cerrados" : "Meses transcurridos"}
+                </span>
+                <span class="text-base-content font-mono text-sm font-bold">
+                  {ytdMetrics.closedMonthsCount > 0
+                    ? ytdMetrics.closedMonthsCount
+                    : ytdMetrics.monthsElapsed}
+                </span>
               </div>
             </div>
           </MetricBentoWidget>

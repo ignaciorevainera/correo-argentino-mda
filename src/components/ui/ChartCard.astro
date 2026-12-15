@@ -346,14 +346,29 @@ function initChartCard(card: HTMLElement): void {
                 data: s.data,
                 backgroundColor: color,
                 borderColor: color,
-                borderWidth: 1,
-                borderRadius: type === "bar" ? 6 : 0,
+                ...(type === "line"
+                  ? {
+                      pointBackgroundColor: color,
+                      pointBorderColor: color,
+                      borderWidth: 2.5,
+                      tension: 0.25,
+                      fill: false,
+                      pointRadius: 4,
+                      pointHoverRadius: 6,
+                    }
+                  : {
+                      borderWidth: 1,
+                      borderRadius: type === "bar" ? 6 : 0,
+                    }),
               };
         }),
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        ...(type === "line"
+          ? { interaction: { mode: "index" as const, intersect: false } }
+          : {}),
         onClick: (_event, elements) => {
           if (!elements.length) return;
           const index = elements[0].index;
@@ -375,6 +390,10 @@ function initChartCard(card: HTMLElement): void {
           );
         },
         plugins: {
+          tooltip:
+            type === "line"
+              ? { mode: "index" as const, intersect: false }
+              : {},
           legend: {
             display: type === "doughnut" || currentSeries.length > 1,
             position: "bottom",
@@ -487,10 +506,16 @@ function initChartCard(card: HTMLElement): void {
     if (!chart) return;
     if (highlightedIndex === null) {
       const tokens = readTokens();
-      chart.data.datasets.forEach((ds) => {
-        ds.borderColor = tokens.grid;
-        ds.borderWidth =
-          type === "line" ? 2 : type === "doughnut" ? 1.5 : 1;
+      chart.data.datasets.forEach((ds, dsIdx) => {
+        if (type === "line") {
+          const lineColor = tokens.palette[dsIdx % tokens.palette.length];
+          ds.borderColor = lineColor;
+          ds.borderWidth = 2.5;
+          (ds as { pointRadius?: number | number[] }).pointRadius = 4;
+        } else {
+          ds.borderColor = tokens.grid;
+          ds.borderWidth = type === "doughnut" ? 1.5 : 1;
+        }
       });
       chart.update();
       return;
@@ -498,15 +523,19 @@ function initChartCard(card: HTMLElement): void {
     const index = highlightedIndex;
     const tokens = readTokens();
     const isDoughnut = type === "doughnut";
-    chart.data.datasets.forEach((ds) => {
-      const base = ds.backgroundColor;
-      ds.borderColor = currentLabels.map((_: string, i: number) => {
-        if (i !== index) return tokens.grid;
-        return String(Array.isArray(base) ? base[i] : base ?? tokens.grid);
-      });
+    chart.data.datasets.forEach((ds, dsIdx) => {
       if (type === "line") {
+        const lineColor = tokens.palette[dsIdx % tokens.palette.length];
+        ds.borderColor = lineColor;
         ds.borderWidth = 3;
+        (ds as { pointRadius?: number | number[] }).pointRadius =
+          currentLabels.map((_: string, i: number) => (i === index ? 6 : 4));
       } else {
+        const base = ds.backgroundColor;
+        ds.borderColor = currentLabels.map((_: string, i: number) => {
+          if (i !== index) return tokens.grid;
+          return String(Array.isArray(base) ? base[i] : base ?? tokens.grid);
+        });
         ds.borderWidth = currentLabels.map((_: string, i: number) =>
           i === index ? 4 : isDoughnut ? 1.5 : 1,
         );

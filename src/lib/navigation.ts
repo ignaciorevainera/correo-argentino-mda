@@ -133,6 +133,11 @@ export const navSections: NavSection[] = [
             icon: "boxicons:dashboard-filled",
           },
           {
+            href: "/reportes/solicitudes-ytd",
+            label: "Solicitudes del año",
+            icon: "boxicons:trending-up",
+          },
+          {
             href: "/reportes/workflows",
             label: "Workflows de Proceso",
             icon: "boxicons:git-repo-forked-filled",

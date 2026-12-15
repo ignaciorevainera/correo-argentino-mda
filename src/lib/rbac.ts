@@ -145,6 +145,14 @@ export const routePermissions: RoutePermission[] = [
   // requireReadAccess("inventario"), mismo patrón que /api/oficinas).
   { path: "/inventario-terminales/estadisticas", roles: ["admin"] },
   {
+    path: "/reportes/solicitudes-ytd",
+    roles: ALL_ROLES,
+  },
+  {
+    path: "/api/reportes/solicitudes-ytd",
+    roles: ALL_ROLES,
+  },
+  {
     path: "/reportes",
     roles: ["admin"],
   },

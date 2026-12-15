@@ -1,0 +1,1060 @@
+---
+import BaseLayout from "@layouts/BaseLayout.astro";
+import PageContainer from "@components/ui/PageContainer.astro";
+import MetricsHeader from "@components/ui/MetricsHeader.astro";
+import SectionHeader from "@components/ui/SectionHeader.astro";
+import RefreshReportButton from "@components/ui/RefreshReportButton.astro";
+import ActionButton from "@components/ui/ActionButton.astro";
+import StatsGrid from "@components/ui/StatsGrid.astro";
+import StatsCard from "@components/ui/StatsCard.astro";
+import ChartCard from "@components/ui/ChartCard.astro";
+import { Icon } from "astro-icon/components";
+import { resolveUrl } from "@lib/url";
+import {
+  detectSignificantPeakMonth,
+  filterMainSources,
+  getMajorIncidentsForPeakMonth,
+  getYtdRequestsReport,
+} from "@lib/invgate/ytdRequests";
+
+const report = await getYtdRequestsReport();
+const { summary } = report;
+const significantPeak = detectSignificantPeakMonth(summary.monthlyBreakdown);
+const majorReport =
+  report.configured && report.dataSource === "invgate"
+    ? await getMajorIncidentsForPeakMonth(summary)
+    : null;
+
+const lastMonth =
+  summary.monthlyBreakdown.length > 0
+    ? summary.monthlyBreakdown[summary.monthlyBreakdown.length - 1]
+    : null;
+
+const monthLabels = summary.monthlyBreakdown.map((m) =>
+  m.isPartial ? `${m.label} (en curso)` : m.label,
+);
+const monthCounts = summary.monthlyBreakdown.map((m) => m.count);
+
+const avgDivisor =
+  summary.closedMonthsCount > 0
+    ? summary.closedMonthsCount
+    : summary.monthsElapsed;
+const mainSources = filterMainSources(summary.sourceBreakdown, avgDivisor);
+const mainSourcesTotal = mainSources.reduce((acc, s) => acc + s.count, 0);
+const sourceLabels = mainSources.map((s) => s.source);
+const sourceCounts = mainSources.map((s) => s.count);
+
+const avgPeriodLabel =
+  summary.closedMonthsCount > 0
+    ? `${summary.closedMonthsCount} ${summary.closedMonthsCount === 1 ? "mes cerrado" : "meses cerrados"}`
+    : `${summary.monthsElapsed} ${summary.monthsElapsed === 1 ? "mes" : "meses"}`;
+const sourceLabel =
+  report.sourceType === "export"
+    ? "el Data Export de InvGate"
+    : report.viewId
+      ? `la vista #${report.viewId} de InvGate`
+      : "InvGate";
+
+const channelTrend = summary.channelTrend6m;
+const trendLabels = channelTrend.months.map((m) => m.label);
+const trendSeries = channelTrend.series.map((s) => ({
+  label: s.source,
+  data: s.counts,
+}));
+const trendRangeLabel =
+  channelTrend.months.length >= 2
+    ? `${channelTrend.months[0].label} – ${channelTrend.months[channelTrend.months.length - 1].label} ${channelTrend.months[channelTrend.months.length - 1].year}`
+    : channelTrend.months.length === 1
+      ? `${channelTrend.months[0].label} ${channelTrend.months[0].year}`
+      : "";
+
+const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
+  timeZone: "America/Argentina/Buenos_Aires",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+---
+
+<BaseLayout title={`Solicitudes del año (${summary.year}) | Métricas`}>
+  <PageContainer>
+    <MetricsHeader
+      title={`Solicitudes en lo que va del año (${summary.year})`}
+      description="Promedio mensual, volumen acumulado y distribución por origen (Web, Teléfono, Mail) desde el 1 de enero."
+    >
+      <Fragment slot="actions">
+        {
+          report.configured && report.dataSource === "invgate" && (
+            <span
+              class="badge badge-soft badge-ghost font-mono text-xs"
+              title="Última sincronización con InvGate"
+            >
+              Actualizado: {formattedFetchedAt}
+            </span>
+          )
+        }
+        {
+          Astro.locals.user?.role === "admin" && (
+            <ActionButton
+              href={resolveUrl("/reportes")}
+              variant="soft"
+              color=""
+              size="md"
+              icon="boxicons:grid"
+              label="Dashboard General"
+              title="Volver al centro de métricas"
+            />
+          )
+        }
+        <RefreshReportButton
+          id="btn-refresh-ytd"
+          endpoint="api/reportes/solicitudes-ytd/refresh"
+          title="Refrescar datos desde InvGate"
+          successMsg="Métricas de solicitudes actualizadas con éxito"
+          errorMsg="Error al refrescar solicitudes del año"
+        />
+        {
+          report.configured && report.dataSource === "invgate" && (
+            <div class="dropdown dropdown-end">
+              <button
+                type="button"
+                tabindex="0"
+                class="btn btn-secondary btn-md gap-1.5"
+                aria-haspopup="menu"
+              >
+                <Icon name="boxicons:share" size={20} is:inline />
+                <span>Exportar</span>
+                <Icon name="boxicons:chevron-down" size={18} is:inline />
+              </button>
+              <ul
+                tabindex="0"
+                role="menu"
+                class="dropdown-content menu bg-base-100 border-base-300 rounded-box z-20 mt-1.5 w-56 border p-1.5 shadow-md"
+              >
+                <li role="none">
+                  <button
+                    id="btn-copy-mail-ytd"
+                    type="button"
+                    role="menuitem"
+                    class="gap-2"
+                    title="Copiar resumen, tablas y gráfico para pegar en un mail"
+                  >
+                    <Icon name="boxicons:copy" size={18} is:inline />
+                    <span>Copiar para mail</span>
+                  </button>
+                </li>
+                <li role="none">
+                  <button
+                    id="btn-export-word-ytd"
+                    type="button"
+                    role="menuitem"
+                    class="gap-2"
+                    title="Descargar informe estructurado en formato Word (.doc)"
+                  >
+                    <Icon name="boxicons:file" size={18} is:inline />
+                    <span>Exportar Word (.doc)</span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          )
+        }
+      </Fragment>
+    </MetricsHeader>
+
+    {
+      !report.configured && (
+        <div role="alert" class="alert alert-info mt-6 shadow-xs">
+          <Icon name="boxicons:info-circle-filled" size={24} is:inline class="shrink-0" />
+          <div class="space-y-1 text-sm">
+            <h2 class="font-bold">Falta configurar la fuente de InvGate</h2>
+            <p>
+              Para habilitar este tablero, configurá{" "}
+              <code class="font-mono">INVGATE_YTD_EXPORT_URL=&lt;URL&gt;</code> (Data Export,
+              recomendado) o{" "}
+              <code class="font-mono">INVGATE_YTD_VIEW_ID=&lt;ID&gt;</code> en el archivo{" "}
+              <code class="font-mono">.env</code> con las columnas{" "}
+              <span class="font-semibold">Fecha de creación</span> y{" "}
+              <span class="font-semibold">Origen</span> visibles.
+            </p>
+          </div>
+        </div>
+      )
+    }
+
+    {
+      report.dataSource === "error" && (
+        <div role="alert" class="alert alert-error mt-6 shadow-xs">
+          <Icon name="boxicons:x-circle-filled" size={24} is:inline class="shrink-0" />
+          <div class="text-sm">
+            <p class="font-bold">No se pudo consultar {sourceLabel}</p>
+            <p class="opacity-90">{report.errorMessage}</p>
+          </div>
+        </div>
+      )
+    }
+
+    {
+      report.configured && report.dataSource === "invgate" && (
+        <div class="mt-6 space-y-6">
+          {!summary.hasDateBreakdown && (
+            <div role="alert" class="alert alert-warning shadow-xs">
+              <Icon name="boxicons:info-circle-filled" size={24} is:inline class="shrink-0" />
+              <div class="text-sm">
+                {report.sourceType === "export"
+                  ? "El Data Export de InvGate"
+                  : `La vista #${report.viewId}`}{" "}
+                no incluye la columna <span class="font-semibold">Fecha de creación</span>.
+                Agregala en InvGate para habilitar el desglose mes a mes.
+              </div>
+            </div>
+          )}
+
+          <!-- KPIs con diseño estándar del segmento Métricas -->
+          <StatsGrid base={1} md={3} lg={3} ariaLabel="Indicadores principales del año">
+            <StatsCard
+              icon="trending-up"
+              label="Promedio Mensual"
+              value={summary.monthlyAverage.toLocaleString("es-AR")}
+              subtitle={`solicitudes / mes (${avgPeriodLabel})`}
+              hint="Promedio mensual calculado sobre los meses cerrados del año (excluye el mes en curso para evitar sesgo)."
+              formula={summary.closedMonthsCount > 0
+                ? "Total meses cerrados ÷ Meses cerrados"
+                : "Total del año ÷ Meses transcurridos"}
+              color="secondary"
+              size="lg"
+            />
+            <StatsCard
+              icon="bar-chart-big"
+              label={`Total en ${summary.year}`}
+              value={summary.totalYtd.toLocaleString("es-AR")}
+              subtitle="solicitudes acumuladas"
+              color="info"
+              size="lg"
+            />
+            <StatsCard
+              icon="clock"
+              label={`Mes Actual (${lastMonth ? lastMonth.label : "-"})`}
+              value={lastMonth ? lastMonth.count.toLocaleString("es-AR") : "-"}
+              subtitle={
+                summary.currentMonthProjection
+                  ? summary.currentMonthProjection.dayOfMonth >= 3
+                    ? `en curso (día ${summary.currentMonthProjection.dayOfMonth}/${summary.currentMonthProjection.daysInMonth} · proy. ~${summary.currentMonthProjection.projectedCount.toLocaleString("es-AR")})`
+                    : `en curso (día ${summary.currentMonthProjection.dayOfMonth}/${summary.currentMonthProjection.daysInMonth}, corte inicial)`
+                  : "sin desglose mensual"
+              }
+              hint="Solicitudes acumuladas del mes en curso (corte parcial). La proyección estima el cierre lineal según los días transcurridos."
+              color="accent"
+              size="lg"
+            />
+          </StatsGrid>
+
+          {summary.hasDateBreakdown && summary.monthlyBreakdown.length > 0 && (
+            <ChartCard
+              type="bar"
+              title="Evolución Mensual de Solicitudes"
+              subtitle={`Solicitudes por mes (promedio: ${summary.monthlyAverage.toLocaleString("es-AR")} / mes sobre ${avgPeriodLabel})`}
+              labels={monthLabels}
+              series={[{ label: "Solicitudes", data: monthCounts }]}
+            />
+          )}
+
+          {summary.hasSourceBreakdown && mainSources.length > 0 && (
+            <section aria-label="Distribución por origen" class="space-y-4">
+              <SectionHeader
+                title="Distribución por Origen de Solicitud"
+                description="Volumen acumulado y promedio mensual para Web, Teléfono y Correo (los demás canales siguen incluidos en el Total del año)."
+              />
+              <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <ChartCard
+                  type="doughnut"
+                  title="Participación por Origen"
+                  subtitle={`${mainSourcesTotal.toLocaleString("es-AR")} solicitudes (Web, Teléfono y Correo)`}
+                  labels={sourceLabels}
+                  series={[{ label: "Solicitudes", data: sourceCounts }]}
+                />
+                <div class="card bg-base-100 border-base-300 overflow-x-auto rounded-2xl border shadow-xs lg:col-span-2">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Origen</th>
+                        <th class="text-right">Total del año</th>
+                        <th class="text-right">Promedio mensual</th>
+                        <th class="text-right">% del Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {mainSources.map((item) => (
+                        <tr class="hover">
+                          <td class="font-semibold">{item.source}</td>
+                          <td class="text-right font-mono font-bold">
+                            {item.count.toLocaleString("es-AR")}
+                          </td>
+                          <td class="text-right font-mono">
+                            {item.monthlyAverage.toLocaleString("es-AR")}
+                          </td>
+                          <td class="text-right font-mono">
+                            {item.sharePercent.toLocaleString("es-AR")}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {summary.hasDateBreakdown && summary.hasSourceBreakdown && (
+            <section aria-label="Tendencia por canal últimos 6 meses" class="space-y-4">
+              <SectionHeader
+                title="Tendencia por Canal (Últimos 6 meses cerrados)"
+                description={
+                  channelTrend.months.length > 0
+                    ? `Evolución mensual de volumen para Web, Teléfono y Correo (${trendRangeLabel}). Excluye el mes en curso.`
+                    : "Evolución mensual de volumen para Web, Teléfono y Correo. Excluye el mes en curso."
+                }
+              />
+              {channelTrend.months.length === 0 ? (
+                <div role="alert" class="alert alert-info shadow-xs text-sm">
+                  <Icon name="boxicons:info-circle-filled" size={24} is:inline class="shrink-0" />
+                  <span>
+                    Todavía no hay meses cerrados disponibles en el export actual para calcular la
+                    tendencia. Configurá el Data Export de InvGate en{" "}
+                    <span class="font-semibold">Últimos 12 meses</span> para mantener los 6 meses
+                    completos al inicio de cada año.
+                  </span>
+                </div>
+              ) : (
+                <>
+                  {!channelTrend.hasFullWindow && (
+                    <div role="alert" class="alert alert-info shadow-xs text-sm">
+                      <Icon name="boxicons:info-circle-filled" size={24} is:inline class="shrink-0" />
+                      <span>
+                        El export actual cubre {channelTrend.months.length}{" "}
+                        {channelTrend.months.length === 1 ? "mes cerrado" : "meses cerrados"}. Para
+                        mantener la ventana completa de 6 meses al inicio de cada año, configurá el
+                        Data Export de InvGate en{" "}
+                        <span class="font-semibold">Últimos 12 meses</span>.
+                      </span>
+                    </div>
+                  )}
+                  <ChartCard
+                    type="line"
+                    title="Evolución Mensual por Canal"
+                    subtitle={`Últimos ${channelTrend.months.length} ${channelTrend.months.length === 1 ? "mes cerrado" : "meses cerrados"}`}
+                    labels={trendLabels}
+                    series={trendSeries}
+                    exportable={true}
+                  />
+                  <div class="card bg-base-100 border-base-300 overflow-x-auto rounded-2xl border shadow-xs">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th>Canal</th>
+                          {channelTrend.months.map((m) => (
+                            <th class="text-right">{m.label}</th>
+                          ))}
+                          <th class="text-right">Promedio</th>
+                          <th
+                            class="text-right"
+                            title="Tendencia estimada por regresión lineal (OLS) sobre los meses cerrados del período"
+                          >
+                            Tendencia (OLS)
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {channelTrend.series.map((s) => {
+                          const badgeClass =
+                            s.direction === "up"
+                              ? "badge-success"
+                              : s.direction === "down"
+                                ? "badge-warning"
+                                : "badge-ghost";
+                          const trendText =
+                            s.deltaPercent === null
+                              ? "-"
+                              : s.direction === "flat" && Math.abs(s.deltaPercent) < 0.1
+                                ? "Estable"
+                                : `${s.deltaPercent >= 0 ? "+" : ""}${s.deltaPercent.toLocaleString("es-AR")}%`;
+                          const tooltipParts = [
+                            s.slopePerMonth !== null
+                              ? `Pendiente OLS: ${s.slopePerMonth >= 0 ? "+" : ""}${s.slopePerMonth.toLocaleString("es-AR")} tkt/mes`
+                              : null,
+                            s.monthlyRatePercent !== null
+                              ? `(${s.monthlyRatePercent >= 0 ? "+" : ""}${s.monthlyRatePercent.toLocaleString("es-AR")}%/mes)`
+                              : null,
+                            s.vsPrevMonthPercent !== null
+                              ? `vs mes anterior: ${s.vsPrevMonthPercent >= 0 ? "+" : ""}${s.vsPrevMonthPercent.toLocaleString("es-AR")}%`
+                              : null,
+                          ].filter(Boolean);
+                          const prevTitle =
+                            tooltipParts.length > 0
+                              ? tooltipParts.join(" · ")
+                              : "Tendencia OLS del período";
+                          return (
+                            <tr class="hover">
+                              <td class="font-semibold">{s.source}</td>
+                              {s.counts.map((c) => (
+                                <td class="text-right font-mono">{c.toLocaleString("es-AR")}</td>
+                              ))}
+                              <td class="text-right font-mono font-bold">
+                                {s.monthlyAverage.toLocaleString("es-AR")}
+                              </td>
+                              <td class="text-right">
+                                <span
+                                  class:list={["badge badge-soft badge-sm font-mono", badgeClass]}
+                                  title={prevTitle}
+                                >
+                                  {trendText}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {summary.hasDateBreakdown && summary.monthlyBreakdown.length > 0 && (
+            <section aria-label="Tabla de desglose mensual" class="space-y-4">
+              <SectionHeader
+                title="Desglose Mensual"
+                description="Detalle de volumen, participación porcentual, promedio acumulado desde enero y variación frente al promedio mensual."
+              />
+              <div class="card bg-base-100 border-base-300 overflow-x-auto rounded-2xl border shadow-xs">
+                <table class="table">
+                  <thead>
+                    <tr>
+                      <th>Mes</th>
+                      <th class="text-right">Solicitudes</th>
+                      <th class="text-right">% del Total</th>
+                      <th class="text-right" title="Promedio mensual acumulado desde enero hasta ese mes">
+                        Promedio Acumulado
+                      </th>
+                      <th class="text-right">vs. Promedio Mensual</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.monthlyBreakdown.map((item) => (
+                      <tr class="hover">
+                        <td class="font-semibold">
+                          {item.label} {summary.year}
+                          {item.isPartial && (
+                            <span class="badge badge-soft badge-ghost badge-xs ml-1.5">
+                              En curso
+                            </span>
+                          )}
+                        </td>
+                        <td class="text-right font-mono font-bold">
+                          {item.count.toLocaleString("es-AR")}
+                        </td>
+                        <td class="text-right font-mono">
+                          {item.sharePercent.toLocaleString("es-AR")}%
+                        </td>
+                        <td class="text-right font-mono">
+                          {item.cumulativeAvg.toLocaleString("es-AR")}
+                        </td>
+                        <td
+                          class:list={[
+                            "text-right font-mono font-semibold",
+                            item.diffFromAvg === null
+                              ? "text-base-content/50 font-normal"
+                              : item.diffFromAvg >= 0
+                                ? "text-success"
+                                : "text-warning",
+                          ]}
+                        >
+                          {item.diffFromAvg === null
+                            ? "En curso"
+                            : `${item.diffFromAvg >= 0 ? "+" : ""}${item.diffFromAvg.toLocaleString("es-AR")}`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {majorReport && majorReport.configured && majorReport.peakMonth && (
+            <section aria-label="Incidentes masivos del mes pico" class="space-y-4">
+              <SectionHeader
+                title={`Incidentes Masivos — Mes Pico (${majorReport.peakMonth.label} ${summary.year})`}
+                description={`${majorReport.peakIncidents.length} incidentes masivos registrados en el mes con mayor volumen (${majorReport.peakMonth.count.toLocaleString("es-AR")} solicitudes) sobre ${majorReport.totalYear} en el año.`}
+              />
+              {majorReport.errorMessage ? (
+                <div role="alert" class="alert alert-warning shadow-xs text-sm">
+                  <Icon name="boxicons:info-circle-filled" size={24} is:inline class="shrink-0" />
+                  <span>{majorReport.errorMessage}</span>
+                </div>
+              ) : majorReport.peakIncidents.length === 0 ? (
+                <div class="card bg-base-100 border-base-300 rounded-2xl border p-6 text-sm text-base-content/70 shadow-xs">
+                  No se registraron incidentes masivos en {majorReport.peakMonth.label} {summary.year}.
+                </div>
+              ) : (
+                <div class="card bg-base-100 border-base-300 overflow-x-auto rounded-2xl border shadow-xs">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Asunto</th>
+                        <th>Categoría</th>
+                        <th>Fecha</th>
+                        <th>Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {majorReport.peakIncidents.map((inc) => (
+                        <tr class="hover">
+                          <td class="font-mono font-bold">#{inc.id}</td>
+                          <td class="font-medium">{inc.subject}</td>
+                          <td class="text-xs text-base-content/70">{inc.category}</td>
+                          <td class="font-mono text-xs">{inc.createdAt}</td>
+                          <td>
+                            <span class="badge badge-soft badge-secondary badge-sm">
+                              {inc.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      )
+    }
+  </PageContainer>
+</BaseLayout>
+
+<script
+  define:vars={{
+    year: summary.year,
+    monthlyAverage: summary.monthlyAverage,
+    totalYtd: summary.totalYtd,
+    monthsElapsed: summary.monthsElapsed,
+    closedMonthsCount: summary.closedMonthsCount,
+    avgPeriodLabel,
+    monthlyBreakdown: summary.monthlyBreakdown,
+    mainSources,
+    channelTrend,
+    significantPeak,
+    peakIncidents: majorReport?.peakIncidents ?? [],
+  }}
+>
+  const btn = document.getElementById("btn-copy-mail-ytd");
+  if (btn) {
+    btn.addEventListener("click", async () => {
+      try {
+        const doughnutCanvas = document.querySelector(
+          '[aria-label="Distribución por origen"] canvas',
+        );
+        const chartImgHtml =
+          doughnutCanvas instanceof HTMLCanvasElement
+            ? `<p style="margin:12px 0;"><img src="${doughnutCanvas.toDataURL("image/png")}" alt="Distribución por Origen" style="max-width:360px;height:auto;border:1px solid #e5e7eb;border-radius:8px;padding:8px;background:#ffffff;" /></p>`
+            : "";
+
+        const thStyle =
+          "padding:6px 10px;border:1px solid #d1d5db;background:#f3f4f6;text-align:left;font-size:13px;";
+        const thRightStyle =
+          "padding:6px 10px;border:1px solid #d1d5db;background:#f3f4f6;text-align:right;font-size:13px;";
+        const tdStyle =
+          "padding:6px 10px;border:1px solid #e5e7eb;font-size:13px;";
+        const tdRightStyle =
+          "padding:6px 10px;border:1px solid #e5e7eb;text-align:right;font-size:13px;";
+
+        const monthlyRowsHtml = monthlyBreakdown
+          .map(
+            (m) => `
+            <tr>
+              <td style="${tdStyle}">${m.label} ${year}</td>
+              <td style="${tdRightStyle}"><strong>${m.count.toLocaleString("es-AR")}</strong></td>
+              <td style="${tdRightStyle}">${m.sharePercent.toLocaleString("es-AR")}%</td>
+            </tr>`,
+          )
+          .join("");
+
+        const sourceRowsHtml = mainSources
+          .map(
+            (s) => `
+            <tr>
+              <td style="${tdStyle}">${s.source}</td>
+              <td style="${tdRightStyle}"><strong>${s.count.toLocaleString("es-AR")}</strong></td>
+              <td style="${tdRightStyle}">${s.monthlyAverage.toLocaleString("es-AR")}</td>
+              <td style="${tdRightStyle}">${s.sharePercent.toLocaleString("es-AR")}%</td>
+            </tr>`,
+          )
+          .join("");
+
+        const trendCanvas = document.querySelector(
+          '[aria-label="Tendencia por canal últimos 6 meses"] canvas',
+        );
+        const trendImgHtml =
+          trendCanvas instanceof HTMLCanvasElement
+            ? `<p style="margin:12px 0;"><img src="${trendCanvas.toDataURL("image/png")}" alt="Tendencia por Canal" style="max-width:560px;height:auto;border:1px solid #e5e7eb;border-radius:8px;padding:8px;background:#ffffff;" /></p>`
+            : "";
+
+        const trendSectionHtml =
+          channelTrend && channelTrend.months && channelTrend.months.length > 0
+            ? `
+            <h3 style="margin:16px 0 8px 0;font-size:15px;">Tendencia por Canal (Últimos ${channelTrend.months.length} meses cerrados)</h3>
+            ${trendImgHtml}
+            <table style="border-collapse:collapse;">
+              <thead>
+                <tr>
+                  <th style="${thStyle}">Canal</th>
+                  ${channelTrend.months.map((m) => `<th style="${thRightStyle}">${m.label}</th>`).join("")}
+                  <th style="${thRightStyle}">Promedio</th>
+                  <th style="${thRightStyle}">Tendencia</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${channelTrend.series
+                  .map(
+                    (s) => `
+                  <tr>
+                    <td style="${tdStyle}">${s.source}</td>
+                    ${s.counts.map((c) => `<td style="${tdRightStyle}">${c.toLocaleString("es-AR")}</td>`).join("")}
+                    <td style="${tdRightStyle}"><strong>${s.monthlyAverage.toLocaleString("es-AR")}</strong></td>
+                    <td style="${tdRightStyle}">${s.deltaPercent === null ? "-" : `${s.deltaPercent >= 0 ? "+" : ""}${s.deltaPercent.toLocaleString("es-AR")}%`}</td>
+                  </tr>`,
+                  )
+                  .join("")}
+              </tbody>
+            </table>`
+            : "";
+
+        const html = `
+          <div style="font-family:Segoe UI,Arial,sans-serif;color:#111827;line-height:1.45;">
+            <h2 style="margin:0 0 8px 0;font-size:18px;">Resumen de Solicitudes ${year}</h2>
+            <p style="margin:0 0 14px 0;font-size:14px;">
+              <strong>Promedio Mensual:</strong> ${monthlyAverage.toLocaleString("es-AR")} solicitudes/mes (${avgPeriodLabel}) &nbsp;|&nbsp;
+              <strong>Total en ${year}:</strong> ${totalYtd.toLocaleString("es-AR")} solicitudes
+            </p>
+
+            <h3 style="margin:16px 0 8px 0;font-size:15px;">Total de solicitudes por mes</h3>
+            <table style="border-collapse:collapse;margin-bottom:16px;">
+              <thead>
+                <tr>
+                  <th style="${thStyle}">Mes</th>
+                  <th style="${thRightStyle}">Solicitudes</th>
+                  <th style="${thRightStyle}">% del Total</th>
+                </tr>
+              </thead>
+              <tbody>${monthlyRowsHtml}</tbody>
+            </table>
+
+            <h3 style="margin:16px 0 8px 0;font-size:15px;">Distribución por Origen de Solicitud</h3>
+            ${chartImgHtml}
+            <table style="border-collapse:collapse;">
+              <thead>
+                <tr>
+                  <th style="${thStyle}">Origen</th>
+                  <th style="${thRightStyle}">Total del año</th>
+                  <th style="${thRightStyle}">Promedio mensual</th>
+                  <th style="${thRightStyle}">% del Total</th>
+                </tr>
+              </thead>
+              <tbody>${sourceRowsHtml}</tbody>
+            </table>
+            ${trendSectionHtml}
+          </div>
+        `.trim();
+
+        const trendPlain =
+          channelTrend && channelTrend.months && channelTrend.months.length > 0
+            ? [
+                "",
+                `Tendencia por Canal (Últimos ${channelTrend.months.length} meses cerrados):`,
+                ...channelTrend.series.map((s) => {
+                  const vals = channelTrend.months
+                    .map((m, idx) => `${m.label}: ${(s.counts[idx] ?? 0).toLocaleString("es-AR")}`)
+                    .join(" | ");
+                  const delta =
+                    s.deltaPercent === null
+                      ? "-"
+                      : `${s.deltaPercent >= 0 ? "+" : ""}${s.deltaPercent.toLocaleString("es-AR")}%`;
+                  return `- ${s.source}: ${vals} | Prom: ${s.monthlyAverage.toLocaleString("es-AR")}/mes | Tendencia: ${delta}`;
+                }),
+              ]
+            : [];
+
+        const plain = [
+          `Resumen de Solicitudes ${year}`,
+          `Promedio Mensual: ${monthlyAverage.toLocaleString("es-AR")} solicitudes/mes (${avgPeriodLabel})`,
+          `Total en ${year}: ${totalYtd.toLocaleString("es-AR")} solicitudes`,
+          "",
+          "Total de solicitudes por mes:",
+          ...monthlyBreakdown.map(
+            (m) =>
+              `- ${m.label} ${year}: ${m.count.toLocaleString("es-AR")} (${m.sharePercent.toLocaleString("es-AR")}%)`,
+          ),
+          "",
+          "Distribución por Origen de Solicitud:",
+          ...mainSources.map(
+            (s) =>
+              `- ${s.source}: ${s.count.toLocaleString("es-AR")} | Prom: ${s.monthlyAverage.toLocaleString("es-AR")}/mes | ${s.sharePercent.toLocaleString("es-AR")}%`,
+          ),
+          ...trendPlain,
+        ].join("\n");
+
+        if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "text/html": new Blob([html], { type: "text/html" }),
+              "text/plain": new Blob([plain], { type: "text/plain" }),
+            }),
+          ]);
+        } else {
+          await navigator.clipboard.writeText(plain);
+        }
+
+        const original = btn.innerHTML;
+        btn.textContent = "¡Copiado!";
+        setTimeout(() => {
+          btn.innerHTML = original;
+        }, 2000);
+      } catch (err) {
+        console.error("[CopyMailYTD]", err);
+        alert("No se pudo copiar al portapapeles.");
+      }
+    });
+  }
+
+  const wordBtn = document.getElementById("btn-export-word-ytd");
+  if (wordBtn) {
+    wordBtn.addEventListener("click", () => {
+      const doughnutCanvas = document.querySelector(
+        '[aria-label="Distribución por origen"] canvas',
+      );
+      const fmtInt = (n) => n.toLocaleString("es-AR");
+      const fmtDec = (n) =>
+        n.toLocaleString("es-AR", {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        });
+
+      const buildCorporateDoughnutDataUrl = (sources) => {
+        const palette = ["#1D4ED8", "#0F172A", "#93C5FD", "#64748B"];
+        const scale = 3;
+        const logicalW = 620;
+        const logicalH = 260;
+        const canvas = document.createElement("canvas");
+        canvas.width = logicalW * scale;
+        canvas.height = logicalH * scale;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return "";
+
+        ctx.scale(scale, scale);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, logicalW, logicalH);
+
+        const total = sources.reduce((acc, s) => acc + s.count, 0) || 1;
+        const cx = 125;
+        const cy = 130;
+        const outerR = 104;
+        const innerR = 60;
+        let angle = -Math.PI / 2;
+
+        sources.forEach((s, i) => {
+          const slice = (s.count / total) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, outerR, angle, angle + slice);
+          ctx.arc(cx, cy, innerR, angle + slice, angle, true);
+          ctx.closePath();
+          ctx.fillStyle = palette[i % palette.length];
+          ctx.fill();
+          angle += slice;
+        });
+
+        ctx.font = "700 24px Inter, Segoe UI, Arial, sans-serif";
+        sources.forEach((s, i) => {
+          const y = 56 + i * 52;
+          ctx.fillStyle = palette[i % palette.length];
+          ctx.fillRect(256, y - 19, 20, 20);
+          ctx.fillStyle = "#111827";
+          ctx.fillText(
+            `${s.source} (${fmtDec(s.sharePercent)}%)`,
+            286,
+            y,
+          );
+        });
+
+        return canvas.toDataURL("image/png");
+      };
+
+      const chartDataUrl = mainSources.length
+        ? buildCorporateDoughnutDataUrl(mainSources)
+        : "";
+      const chartImgHtml = chartDataUrl
+        ? `<p style="text-align:center;margin:6pt 0 12pt 0;"><img src="${chartDataUrl}" width="290" alt="Distribución por Origen" /></p>`
+        : "";
+
+      const trendCanvas = document.querySelector(
+        '[aria-label="Tendencia por canal últimos 6 meses"] canvas',
+      );
+      const trendWordImgHtml =
+        trendCanvas instanceof HTMLCanvasElement
+          ? `<p style="text-align:center;margin:8pt 0 12pt 0;"><img src="${trendCanvas.toDataURL("image/png")}" width="520" alt="Evolución Mensual por Canal" /></p>`
+          : "";
+
+      const fechaEmision = new Date().toLocaleDateString("es-AR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      });
+
+      const monthlyRowsHtml = monthlyBreakdown
+        .map(
+          (m, idx) => {
+            const isPeak = significantPeak && m.month === significantPeak.month;
+            return `
+          <tr class="${isPeak ? "peak" : ""}">
+            <td>${m.label} ${year}${idx === monthlyBreakdown.length - 1 ? " *" : ""}</td>
+            <td class="num">${fmtInt(m.count)}</td>
+            <td class="num">${fmtDec(m.sharePercent)}%</td>
+          </tr>`;
+          },
+        )
+        .join("");
+
+      const mainTotal = mainSources.reduce((acc, s) => acc + s.count, 0);
+      const restTotal = Math.max(0, totalYtd - mainTotal);
+      const mainSharePct = totalYtd > 0 ? (mainTotal / totalYtd) * 100 : 0;
+      const restSharePct = totalYtd > 0 ? (restTotal / totalYtd) * 100 : 0;
+      const closedMonths = Math.max(1, monthsElapsed - 1);
+      const closedTotal = monthlyBreakdown
+        .slice(0, -1)
+        .reduce((acc, m) => acc + m.count, 0);
+      const closedAvg = Math.round(closedTotal / closedMonths);
+      const lastMonthLabel =
+        monthlyBreakdown[monthlyBreakdown.length - 1]?.label ?? "Actual";
+
+      const sourceRowsHtml = mainSources
+        .map(
+          (s) => `
+          <tr>
+            <td>${s.source}</td>
+            <td class="num">${fmtInt(s.count)}</td>
+            <td class="num">${fmtInt(s.monthlyAverage)}</td>
+            <td class="num">${fmtDec(s.sharePercent)}%</td>
+          </tr>`,
+        )
+        .join("");
+
+      const docHtml = `
+<html xmlns:o="urn:schemas-microsoft-com:office:office"
+      xmlns:w="urn:schemas-microsoft-com:office:word"
+      xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="utf-8" />
+  <title>Informe Ejecutivo de Solicitudes — Año ${year}</title>
+  <style>
+    @page { size: A4; margin: 1cm; }
+    body { font-family: Inter, 'Segoe UI', Arial, sans-serif; font-size: 9pt; color: #111827; background: #FFFFFF; margin: 0; }
+    .header { border-bottom: 1.5pt solid #1D4ED8; padding-bottom: 6pt; margin-bottom: 12pt; }
+    h1 { font-size: 14pt; color: #0F172A; margin: 0 0 3pt 0; font-weight: 700; }
+    .subtitle { font-size: 10pt; color: #4B5563; margin: 0; }
+    h2 { font-size: 9.5pt; color: #1D4ED8; margin: 6pt 0 6pt 0; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3pt; }
+    table.layout { width: 100%; border-collapse: collapse; }
+    table.layout > tbody > tr > td { vertical-align: top; border: none; padding: 0; }
+    table.editorial { width: 100%; border-collapse: collapse; margin-bottom: 10pt; }
+    table.editorial th { font-size: 8.5pt; color: #4B5563; font-weight: 600; text-align: left; padding: 4.5pt 5pt; border-bottom: 1pt solid #CBD5E1; }
+    table.editorial th.num { text-align: right; }
+    table.editorial td { font-size: 9pt; color: #111827; padding: 4.5pt 5pt; border-bottom: 0.5pt solid #E5E7EB; }
+    table.editorial td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    table.editorial tr.peak td { background-color: #EFF6FF; color: #1D4ED8; font-weight: 700; }
+    table.editorial tr.total td { font-weight: 700; color: #0F172A; border-top: 1.5pt solid #0F172A; border-bottom: none; padding-top: 6pt; }
+    .meta-table td { font-size: 9pt; padding: 3pt 0; border: none; }
+    .meta-k { color: #4B5563; width: 30%; font-weight: 600; }
+    .kpi-box { text-align: left; vertical-align: top; }
+    .kpi-label { font-size: 8pt; color: #4B5563; text-transform: uppercase; line-height: 1.25; }
+    .kpi-val { font-size: 16pt; font-weight: 700; color: #1D4ED8; font-variant-numeric: tabular-nums; margin-top: 2pt; }
+    .footnote { font-size: 8pt; color: #4B5563; border-top: 0.5pt solid #E5E7EB; padding-top: 8pt; margin-top: 12pt; line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Informe Ejecutivo de Solicitudes — Año ${year}</h1>
+    <p class="subtitle">Correo Argentino | Fuente: InvGate Service Management | Emisión: ${fechaEmision}</p>
+  </div>
+
+  <table class="layout" style="margin-bottom:10pt;">
+    <tr>
+      <td style="width:52%;padding-right:8pt;">
+        <table class="meta-table" style="width:100%;">
+          <tr><td class="meta-k">Empresa:</td><td>Correo Argentino</td></tr>
+          <tr><td class="meta-k">Período:</td><td>Ene a ${monthlyBreakdown[monthlyBreakdown.length - 1]?.label ?? "Actual"} ${year} (${monthsElapsed} meses)</td></tr>
+          <tr><td class="meta-k">Emisión:</td><td>${fechaEmision}</td></tr>
+          <tr><td class="meta-k">Fuente:</td><td>InvGate Service Management</td></tr>
+        </table>
+      </td>
+      <td style="width:48%;padding-left:8pt;">
+        <table style="width:100%;border-collapse:collapse;">
+          <tr>
+            <td class="kpi-box" style="padding-right:12pt;">
+              <div class="kpi-label">Total Acumulado<br/>(${year})</div>
+              <div class="kpi-val">${fmtInt(totalYtd)}</div>
+            </td>
+            <td class="kpi-box">
+              <div class="kpi-label">Promedio Mensual<br/>(${avgPeriodLabel})</div>
+              <div class="kpi-val">${fmtInt(monthlyAverage)}</div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+
+  <table class="layout">
+    <tr>
+      <td style="width:45%;padding-right:8pt;vertical-align:top;">
+        <h2 style="margin-top:0;">Sección 1 — Solicitudes por Mes</h2>
+        <table class="editorial">
+          <thead>
+            <tr>
+              <th>Mes</th>
+              <th class="num">Solicitudes</th>
+              <th class="num">% del Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${monthlyRowsHtml}
+            <tr class="total">
+              <td>Total</td>
+              <td class="num">${fmtInt(totalYtd)}</td>
+              <td class="num">100,0%</td>
+            </tr>
+          </tbody>
+        </table>
+      </td>
+      <td style="width:55%;padding-left:8pt;vertical-align:top;">
+        <h2 style="margin-top:0;">Sección 2 — Distribución por Origen</h2>
+        ${chartImgHtml}
+        <table class="editorial">
+          <thead>
+            <tr>
+              <th>Origen</th>
+              <th class="num">Total</th>
+              <th class="num">Prom./mes</th>
+              <th class="num">% del Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sourceRowsHtml}
+            <tr class="total">
+              <td>Total</td>
+              <td class="num">${fmtInt(mainTotal)}</td>
+              <td class="num">${fmtInt(Math.round(mainTotal / (closedMonthsCount || monthsElapsed)))}</td>
+              <td class="num">100,0%</td>
+            </tr>
+          </tbody>
+        </table>
+      </td>
+    </tr>
+  </table>
+
+  <div class="footnote">
+    <div>* ${lastMonthLabel} ${year} corresponde a un corte parcial al ${fechaEmision} (promedio sobre los ${closedMonths} meses cerrados: ${fmtInt(closedAvg)} solicitudes/mes).</div>
+    <div>"Otros canales" agrupa los canales secundarios (API, En persona y MS Teams).</div>
+    <div style="margin-top:4pt;"><strong>Elaborado por:</strong> Mesa de Ayuda — Darío Altamirano, Ignacio Revainera, Franco González</div>
+  </div>
+  ${
+    significantPeak && peakIncidents.length > 0
+      ? `
+  <br clear="all" style="page-break-before:always;" />
+  <div class="header">
+    <h1>Anexo — Incidentes Masivos del Mes Pico (${significantPeak.label} ${year})</h1>
+    <p class="subtitle">${fmtInt(significantPeak.count)} solicitudes (+${fmtDec(significantPeak.percentAboveAvg)}% sobre el promedio habitual de ${fmtInt(significantPeak.baselineAvg)}/mes) | ${peakIncidents.length} incidentes masivos registrados</p>
+  </div>
+  <table class="editorial">
+    <thead>
+      <tr>
+        <th style="width:14%;">ID</th>
+        <th style="width:70%;">Asunto</th>
+        <th class="num" style="width:16%;">Fecha</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${peakIncidents
+        .map(
+          (inc) => `
+        <tr>
+          <td style="font-weight:700;color:#1D4ED8;">#${inc.id}</td>
+          <td style="font-weight:600;">${inc.subject}</td>
+          <td class="num">${inc.createdAt}</td>
+        </tr>`,
+        )
+        .join("")}
+    </tbody>
+  </table>
+  <div class="footnote">
+    <div><strong>Nota:</strong> El promedio habitual (${fmtInt(significantPeak.baselineAvg)}/mes) se calcula sobre los ${closedMonths} meses cerrados sin incluir el último mes en curso.</div>
+    <div style="margin-top:4pt;"><strong>Elaborado por:</strong> Mesa de Ayuda — Darío Altamirano, Ignacio Revainera, Franco González</div>
+  </div>`
+      : ""
+  }
+  ${
+    channelTrend && channelTrend.months && channelTrend.months.length > 0
+      ? `
+  <br clear="all" style="page-break-before:always;" />
+  <div class="header">
+    <h1>Tendencia por Canal (Últimos ${channelTrend.months.length} meses cerrados)</h1>
+    <p class="subtitle">Evolución mensual de volumen para Web, Teléfono y Correo (tendencia estimada por regresión lineal OLS)</p>
+  </div>
+  ${trendWordImgHtml}
+  <table class="editorial">
+    <thead>
+      <tr>
+        <th>Canal</th>
+        ${channelTrend.months.map((m) => `<th class="num">${m.label}</th>`).join("")}
+        <th class="num">Promedio</th>
+        <th class="num">Tendencia (OLS)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${channelTrend.series
+        .map(
+          (s) => `
+        <tr>
+          <td style="font-weight:600;">${s.source}</td>
+          ${s.counts.map((c) => `<td class="num">${fmtInt(c)}</td>`).join("")}
+          <td class="num" style="font-weight:700;">${fmtInt(s.monthlyAverage)}</td>
+          <td class="num">${s.deltaPercent === null ? "-" : `${s.deltaPercent >= 0 ? "+" : ""}${fmtDec(s.deltaPercent)}%`}</td>
+        </tr>`,
+        )
+        .join("")}
+    </tbody>
+  </table>
+  <div class="footnote">
+    <div style="margin-top:4pt;"><strong>Elaborado por:</strong> Mesa de Ayuda — Darío Altamirano, Ignacio Revainera, Franco González</div>
+  </div>`
+      : ""
+  }
+</body>
+</html>`.trim();
+
+      const blob = new Blob(["\uFEFF", docHtml], {
+        type: "application/msword;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Informe_Solicitudes_${year}.doc`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+  }
+</script>
