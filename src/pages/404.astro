@@ -1,14 +1,13 @@
 ---
 import BaseLayout from "@layouts/BaseLayout.astro";
 import { getCleanBase } from "@lib/baseUrl";
+import ActionButton from "@components/ui/ActionButton.astro";
 
 const homeUrl = getCleanBase();
 ---
 
-<BaseLayout title="Página no encontrada">
-  <div
-    class="relative -m-4 md:-m-6 flex h-[calc(100%+2rem)] md:h-[calc(100%+3rem)] flex-col overflow-hidden bg-base-100"
-  >
+<BaseLayout title="Página no encontrada" bare={true}>
+  <main class="bg-base-100 relative flex min-h-screen flex-col overflow-hidden">
     <div
       class="absolute inset-0 flex flex-col items-center justify-center"
       aria-hidden="true"
@@ -17,7 +16,7 @@ const homeUrl = getCleanBase();
         Array.from({ length: 7 }).map((_, i) => (
           <span
             key={i}
-            class="text-base-content/5 text-[22vw] font-black leading-none tracking-tighter select-none"
+            class="text-base-content/5 text-[22vw] leading-none font-black tracking-tighter select-none"
           >
             404
           </span>
@@ -25,17 +24,25 @@ const homeUrl = getCleanBase();
       }
     </div>
     <div
-      class="relative z-10 flex flex-1 flex-col items-center justify-center gap-10 px-6 text-center"
+      class="relative z-10 flex flex-1 flex-col items-center justify-center gap-8 px-6 text-center"
     >
-      <p class="text-base-content text-2xl md:text-4xl font-medium max-w-2xl">
-        Esta consulta no figura en ninguna mesa. Nadie la derivó.
-      </p>
-      <a
+      <div class="space-y-2">
+        <h1
+          class="text-base-content text-4xl font-bold tracking-tight md:text-5xl"
+        >
+          Página no encontrada
+        </h1>
+        <p class="text-base-content/60 mx-auto max-w-md text-base md:text-lg">
+          El recurso solicitado no existe o no se encuentra disponible.
+        </p>
+      </div>
+      <ActionButton
         href={homeUrl}
-        class="text-base-content text-xl md:text-2xl font-semibold underline underline-offset-8 transition-opacity hover:opacity-70"
-      >
-        Volver al inicio
-      </a>
+        icon="boxicons:arrow-left-stroke-filled"
+        label="Volver al inicio"
+        variant="soft"
+        color="btn-primary"
+      />
     </div>
-  </div>
+  </main>
 </BaseLayout>

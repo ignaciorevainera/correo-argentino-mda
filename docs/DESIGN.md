@@ -62,6 +62,8 @@ Generado el 2026-04-10. Ultima actualizacion: 2026-07-06.
 
 Nota: `base-100` y `base-content` se mantienen anclados a platinum/onyx por tema (light: #efefef/#0c0c0c, dark: #191a1a/#efefef). `neutral` y `neutral-content` son complementarios y no reemplazan el fondo/texto base.
 
+**Excepción categórica:** los chips de tipo de oficina usan una paleta categórica de 13 familias (`--office-type-*` en `src/styles/global.css`). No son colores semanticos ni reutilizan las lineas reservadas; su unico objetivo es distinguir tipos de oficina. Los valores light/dark viven una sola vez en `global.css` y deben mantener contraste AA.
+
 ### Escalas 50-950 exactas por familia
 
 #### school-bus-yellow
@@ -726,7 +728,7 @@ Siempre `size` numerico. NUNCA `w-5 h-5 size-5`.
 ## Patrones prohibidos
 
 - Valores arbitrarios de Tailwind (ejemplo: `mt-[13px]`, `text-[10px]`, `bg-[#254888]`)
-- Estilos inline
+- Estilos inline. Excepción única: el HTML de firma que copia `src/components/generador-firmas/SignatureGenerator.astro`, porque los clientes de correo ignoran hojas de estilo externas.
 - Colores hardcodeados en componentes (usar tokens semanticos)
 - `const base = import.meta.env.BASE_URL || "/"` inline
 - Dimensiones en iconos via clases (`w-5`, `h-5`, `size-5`)

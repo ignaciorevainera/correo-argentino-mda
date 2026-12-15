@@ -26,6 +26,7 @@ type Role = (typeof CANONICAL_ROLES)[number];
 // feature -> predicate against the real matrix (rbac.ts).
 const MAPPED: Record<string, (role: string) => boolean> = {
   "Ver Oficinas": (r) => hasPermission("/oficinas", r),
+  "Ver Estadísticas de Oficinas": (r) => hasPermission("/oficinas/estadisticas", r),
   "Ver Enlaces": (r) => hasPermission("/recursos", r),
   "Ver Títulos": (r) => hasPermission("/titulos", r),
   "Ver Automatizaciones": (r) => hasPermission("/automatizaciones", r),

@@ -33,10 +33,11 @@ test.afterEach(async () => {
 
 const editPath = (articleId: number) => `/base-conocimiento/edit/${articleId}`;
 
-const toResult = (response: APIResponse) => {
+const toResult = async (response: APIResponse) => {
   const locationHeader = response.headers().location;
   return {
     status: response.status(),
+    body: await response.text(),
     location: locationHeader
       ? new URL(
           locationHeader,
@@ -51,9 +52,10 @@ const postCreate = async (
   csrfToken: string,
   helpdeskId: number,
 ) => {
+  const title = `Rate ${uniqueToken()}`;
   const response = await context.request.post(CREATE_PATH, {
     form: {
-      title: `Rate ${uniqueToken()}`,
+      title,
       category: "",
       content: `Contenido ${uniqueToken()}`,
       status: "draft",
@@ -62,7 +64,7 @@ const postCreate = async (
     },
     maxRedirects: 0,
   });
-  return toResult(response);
+  return { ...(await toResult(response)), title };
 };
 
 const postEdit = async (
@@ -84,8 +86,8 @@ const postEdit = async (
   return toResult(response);
 };
 
-const isThrottled = (result: { location: URL | null }) =>
-  result.location?.searchParams.get("toast_msg") === THROTTLED_MESSAGE;
+const isThrottled = (result: { status: number; body: string }) =>
+  result.status === 200 && result.body.includes(THROTTLED_MESSAGE);
 
 test("el alta de artículos corta al usuario en el límite", async ({
   context,
@@ -190,8 +192,9 @@ test("create y edit comparten un único presupuesto por usuario", async ({
   }
 
   const cortado = await postCreate(context, csrfCreate, mesa.invgateId);
-  expect(cortado.status).toBe(REDIRECT);
+  expect(cortado.status).toBe(200);
   expect(isThrottled(cortado)).toBe(true);
+  expect(cortado.body).toContain(cortado.title);
 
   const cortadoEdit = await postEdit(
     context,
@@ -199,7 +202,7 @@ test("create y edit comparten un único presupuesto por usuario", async ({
     csrfEditA,
     editA,
   );
-  expect(cortadoEdit.status).toBe(REDIRECT);
+  expect(cortadoEdit.status).toBe(200);
   expect(isThrottled(cortadoEdit)).toBe(true);
 });
 

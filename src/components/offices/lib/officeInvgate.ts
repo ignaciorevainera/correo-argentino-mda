@@ -55,7 +55,7 @@ export async function loadInvgateStats(): Promise<void> {
     const stats = await res.json();
     const setStat = (id: string, val: number | undefined | null) => {
       const el = document.getElementById(id);
-      if (el) el.textContent = val != null ? String(val) : "—";
+      if (el) el.textContent = val != null ? String(val) : "-";
     };
     setStat("stat-totalMda", stats.totalMda);
     setStat("stat-matched", stats.matched);

@@ -1112,7 +1112,7 @@ export function clearParsedDatesCache(): void {
   _parsedDatesCache = null;
 }
 
-export function computeMonthlyStats(
+function computeMonthlyStats(
   op: OperatorData,
   dates: string[],
 ): { P: number; HO: number; L: number } {
@@ -1131,7 +1131,7 @@ export function computeMonthlyStats(
   return stats;
 }
 
-export function buildMonthlyStatsCellsHtml(stats: {
+function buildMonthlyStatsCellsHtml(stats: {
   P: number;
   HO: number;
   L: number;
@@ -1144,7 +1144,7 @@ export function buildMonthlyStatsCellsHtml(stats: {
         `;
 }
 
-export function computeMonthlyViolations(
+function computeMonthlyViolations(
   op: OperatorData,
   dates: string[],
 ): {
@@ -1387,7 +1387,6 @@ export function renderMonthly(): void {
   });
 
   const teamSize = state.cronoData.length;
-  let totalInconsistencies = 0;
 
   const parsedDates = getParsedDates(
     dates,
@@ -1505,7 +1504,6 @@ export function renderMonthly(): void {
         isCurrentUser,
         dates,
       });
-      if (rowStart.hasViolation) totalInconsistencies++;
 
       const trClass = `group ${rowStart.showViolation ? "bg-error/2" : ""} ${isCurrentUser ? "highlighted-row" : ""}`;
 
@@ -1520,7 +1518,6 @@ export function renderMonthly(): void {
           opIdx,
           coveragePerDay[pd.str].licenses,
         );
-        if (cell.isLicenseOverlap) totalInconsistencies++;
         tbodyHtml += cell.html;
       });
       tbodyHtml += `</tr>`;

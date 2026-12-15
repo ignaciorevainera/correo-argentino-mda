@@ -23,6 +23,11 @@ import { redirectWithToast } from "@lib/api/redirectWithToast";
 import { getCsrfTokenForSession, validateCsrfToken } from "@lib/csrf";
 import { resolveUrl } from "@lib/url";
 import { getCleanBase } from "@lib/baseUrl";
+import {
+  checkRateLimit,
+  KB_WRITE_THROTTLE_MESSAGE,
+  RATE_LIMITS,
+} from "@lib/rateLimit";
 import type { ToastType } from "@lib/toastClient";
 
 type ArticleStatus = "draft" | "published" | "archived";
@@ -107,7 +112,14 @@ if (Astro.request.method === "POST" && !loadError && article) {
     formValues.content = formData.get("content")?.toString() ?? "";
     formValues.status = formData.get("status")?.toString().trim() || "draft";
 
-    if (
+    const throttle = checkRateLimit(
+      `kb-article-write:u:${Astro.locals.user.id}`,
+      RATE_LIMITS.kbArticleWrite,
+    );
+
+    if (!throttle.ok) {
+      errorMsg = KB_WRITE_THROTTLE_MESSAGE;
+    } else if (
       !Astro.locals.sessionId ||
       !validateCsrfToken(
         String(formData.get("csrf_token") ?? ""),

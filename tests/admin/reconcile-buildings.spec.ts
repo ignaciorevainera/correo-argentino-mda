@@ -174,10 +174,14 @@ test("admin unifica el grupo seleccionado y deja auditoría", async ({
   // El POST lo dispara la isla del navegador. El cuerpo de la respuesta no se
   // lee: la isla recarga apenas la recibe y el recurso CDP ya no existe para
   // entonces. Los snapshots se recuperan por diferencia de directorio.
-  const [response] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes(APPLY_URL_FRAGMENT)),
-    applyButton.click(),
-  ]);
+  const responsePromise = page.waitForResponse((r) =>
+    r.url().includes(APPLY_URL_FRAGMENT),
+  );
+  await applyButton.click();
+  const confirmApply = page.locator("#confirm-dialog");
+  await expect(confirmApply).toBeVisible();
+  await confirmApply.getByRole("button", { name: "Confirmar" }).click();
+  const response = await responsePromise;
   expect(response.ok()).toBe(true);
 
   // Al unificar, ambas oficinas guardan la misma direccion: las direcciones

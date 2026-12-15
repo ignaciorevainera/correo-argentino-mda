@@ -737,6 +737,7 @@ if (office?.type === "SUCURSAL") {
 <script>
   import { getCleanBase } from "@lib/baseUrl";
   import type { AddressSuggestion } from "@lib/officeAddressSuggestions";
+  import { showConfirmDialog } from "@lib/confirmDialog";
 
   console.log("OfficeForm: client script module loaded");
 
@@ -1063,7 +1064,7 @@ if (office?.type === "SUCURSAL") {
       runSearch(query);
     });
 
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       if (hasBuildingMatches) {
         const confirmation = form.querySelector<HTMLInputElement>(
           "#address-building-confirmed",
@@ -1079,9 +1080,9 @@ if (office?.type === "SUCURSAL") {
         }
       }
       if (
-        !window.confirm(
+        !(await showConfirmDialog(
           "¿Estás seguro de que deseas guardar estas modificaciones?",
-        )
+        ))
       ) {
         event.preventDefault();
       }

@@ -164,7 +164,7 @@ const officeSortColumns = {
     NULLIF(${offices.ccCtt}, ''),
     NULLIF(${offices.ccTransport}, ''),
     NULLIF(${offices.ccLogistics}, ''),
-    '—'
+    '-'
   )`,
 } as const;
 
@@ -491,7 +491,6 @@ export async function getOffices(params: GetOfficesParams) {
     with: {
       assets: true,
       terminals: true,
-      contacts: { with: { contact: true } },
       province: { with: { region: true } },
       invgateLink: true,
     },
@@ -556,7 +555,7 @@ export async function getOffices(params: GetOfficesParams) {
             office.ccCtt,
             office.ccTransport,
             office.ccLogistics,
-          ].find((val) => val && val.trim() !== "") || "—",
+          ].find((val) => val && val.trim() !== "") || "-",
         postalCode: "",
         region: office.province?.region?.name ?? "",
         address: office.address ?? "",
@@ -564,11 +563,6 @@ export async function getOffices(params: GetOfficesParams) {
         notes: office.notes ?? "",
         officeType: office.officeType,
         parentNis: office.parentNis,
-        contacts: office.contacts.map((oc) => ({
-          name: oc.contact.name,
-          phone: oc.contact.phone ?? "",
-          timeSlot: oc.timeSlot ?? "",
-        })),
         assets: office.assets.map((a) => ({
           type: a.type as OfficeAssetType,
           hostname: a.hostname ?? "",

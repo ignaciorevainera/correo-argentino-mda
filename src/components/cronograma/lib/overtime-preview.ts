@@ -205,12 +205,13 @@ function renderCard(
     </div>`;
 }
 
-function generateMonthItems(currentYear: number, currentMonth: number): string {
+function generateMonthOptions(currentYear: number, currentMonth: number): string {
   let html = "";
   for (let y = currentYear - 1; y <= currentYear; y++) {
     for (let m = 1; m <= 12; m++) {
+      const value = `${y}-${String(m).padStart(2, "0")}`;
       const selected = y === currentYear && m === currentMonth;
-      html += `<li><a class="${selected ? "active font-black" : ""}" data-month="${y}-${String(m).padStart(2, "0")}">${MONTH_NAMES[m - 1]} ${y}</a></li>`;
+      html += `<option value="${value}"${selected ? " selected" : ""}>${MONTH_NAMES[m - 1]} ${y}</option>`;
     }
   }
   return html;
@@ -222,7 +223,6 @@ export function renderPreview(data: PreviewResponse): void {
   if (!content) return;
 
   const [year, monthNum] = data.month.split("-").map(Number);
-  const monthName = MONTH_NAMES[monthNum - 1];
   const weekendCount = data.weekends.length;
 
   let cardsHtml: string;
@@ -242,18 +242,16 @@ export function renderPreview(data: PreviewResponse): void {
 
   content.innerHTML = `
     <div class="flex items-center justify-between mb-4">
-      <div class="flex items-center gap-2">
-        <button type="button" id="preview-prev-month" class="btn btn-xs btn-ghost">‹</button>
-        <div class="dropdown dropdown-bottom">
-          <div tabindex="0" role="button" id="preview-month-trigger" class="text-sm font-black uppercase tracking-wider text-base-content cursor-pointer select-none flex items-center gap-1">
-            ${escapeHtml(monthName)} ${year}
-            <svg class="w-3.5 h-3.5 text-base-content/30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-          </div>
-          <ul tabindex="0" id="preview-month-menu" class="dropdown-content menu menu-xs flex-nowrap bg-base-100 rounded-xl border border-base-300 shadow-overlay z-1 w-48 max-h-64 overflow-y-auto mt-1 p-1">
-            ${generateMonthItems(year, monthNum)}
-          </ul>
-        </div>
-        <button type="button" id="preview-next-month" class="btn btn-xs btn-ghost">›</button>
+      <div class="flex items-center gap-1">
+        <button type="button" id="preview-month-prev" class="btn btn-sm btn-square btn-ghost" title="Mes anterior" aria-label="Mes anterior">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <select id="preview-month" class="select select-sm gap-2 bg-base-100" aria-label="Mes de horas extras">
+          ${generateMonthOptions(year, monthNum)}
+        </select>
+        <button type="button" id="preview-month-next" class="btn btn-sm btn-square btn-ghost" title="Mes siguiente" aria-label="Mes siguiente">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
       </div>
       <div class="flex items-center gap-2">
         <div class="text-xxs font-bold text-base-content/40">${weekendCount} findes con HE</div>
@@ -266,20 +264,16 @@ export function renderPreview(data: PreviewResponse): void {
   `;
 
   document
-    .getElementById("preview-prev-month")
+    .getElementById("preview-month-prev")
     ?.addEventListener("click", () => navigateMonth(-1));
   document
-    .getElementById("preview-next-month")
+    .getElementById("preview-month-next")
     ?.addEventListener("click", () => navigateMonth(1));
   document
-    .getElementById("preview-month-menu")
-    ?.addEventListener("click", (e) => {
-      const a = (e.target as HTMLElement).closest("a");
-      if (!a || !a.dataset.month) return;
-      (
-        a.closest(".dropdown")?.querySelector('[tabindex="0"]') as HTMLElement
-      )?.focus();
-      openOvertimePreview(a.dataset.month);
+    .getElementById("preview-month")
+    ?.addEventListener("change", (event) => {
+      const value = (event.target as HTMLSelectElement).value;
+      if (value) openOvertimePreview(value);
     });
   document
     .getElementById("preview-close-btn")

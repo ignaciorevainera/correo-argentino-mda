@@ -80,6 +80,7 @@ test.describe("Dashboard General de Métricas (/reportes)", () => {
     expect(balance).toBe(resolved - incoming);
     // Signo y tono coherentes con el valor.
     if (balance > 0) expect(balanceText.startsWith("+")).toBe(true);
+    if (balance <= 0) expect(balanceText.startsWith("+")).toBe(false);
     await expect(bentoSection.locator("[data-helpdesk-balance]")).toHaveClass(
       balance >= 0 ? /text-success/ : /text-error/,
     );

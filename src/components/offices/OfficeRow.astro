@@ -2,7 +2,6 @@
 import ActionButton from "@components/ui/ActionButton.astro";
 import { Icon } from "astro-icon/components";
 import CopyButton from "@components/ui/CopyButton.astro";
-import OfficeContactsSection from "@components/offices/OfficeContactsSection.astro";
 import OfficeEquipmentCard from "@components/offices/OfficeEquipmentCard.astro";
 import { isAllowed } from "@lib/rolesMatrix";
 import { resolveUrl } from "@lib/url";
@@ -37,7 +36,6 @@ const normalizedType =
     : office.type;
 
 const searchText = `${office.name} ${office.code} ${office.region} ${office.provinceName} ${office.location} ${office.postalCode} ${officeTypeLabelByType[normalizedType] || office.type} ${office.parentNis ?? ""} ${office.costCenter}`;
-const hasContacts = office.contacts && office.contacts.length > 0;
 const hasInfo = Boolean(office.email || office.notes);
 const hasInvgateDetail: boolean = office.invgateLinked === true;
 
@@ -50,14 +48,12 @@ const hasSiblings = siblings.length > 0;
 const layout = getDetailColumnLayout({
   hasInvgate: hasInvgateDetail,
   hasInfo,
-  contactsCount: office.contacts?.length ?? 0,
   hasSiblings,
   hasAssets: hasAssetsSection,
 });
 
-const contactsToCenter = layout.contactsToCenter;
 const hasDetails =
-  hasInvgateDetail || hasInfo || hasContacts || hasAssetsSection || hasSiblings;
+  hasInvgateDetail || hasInfo || hasAssetsSection || hasSiblings;
 
 const showActionsColumn =
   isAllowedAdmin ||
@@ -177,8 +173,6 @@ const officeDirectoryRowGridClass = showActionsColumn
             {officeTypeLabelByType[normalizedType] || office.type}
           </span>
           <span class="text-base-content/35">/</span>
-          <span>{office.contacts.length} contactos</span>
-          <span class="text-base-content/35">/</span>
           <span>{totalAssets} activos</span>
         </div>
       </div>
@@ -261,7 +255,7 @@ const officeDirectoryRowGridClass = showActionsColumn
                 method="POST"
                 action={resolveUrl(`oficinas/edit/${office.dbId}/eliminar`)}
                 class="inline"
-                onsubmit={`return confirm('¿Estás seguro de que deseas eliminar la oficina \`${office.name}\` (${office.code})?');`}
+                data-confirm={`¿Estás seguro de que deseas eliminar la oficina \`${office.name}\` (${office.code})?`}
               >
                 <ActionButton
                   type="submit"
@@ -279,6 +273,7 @@ const officeDirectoryRowGridClass = showActionsColumn
                 icon="boxicons:alert-triangle-filled"
                 color="btn-success"
                 tooltip="Reportar agentes caídos"
+                tooltipPosition="left"
                 ariaLabel={`Crear ticket por agentes caídos en ${office.name} (${office.code})`}
                 data-agents-ticket-trigger
                 data-office-name={office.name}
@@ -465,10 +460,6 @@ const officeDirectoryRowGridClass = showActionsColumn
                     class="border-base-300 bg-base-100/50 rounded-lg border p-3 shadow-sm"
                   />
                 </section>
-
-                {hasContacts && !contactsToCenter && (
-                  <OfficeContactsSection contacts={office.contacts} />
-                )}
               </div>
             )
           }
@@ -522,13 +513,6 @@ const officeDirectoryRowGridClass = showActionsColumn
                       ))}
                     </div>
                   </section>
-                )}
-
-                {contactsToCenter && hasContacts && (
-                  <OfficeContactsSection
-                    contacts={office.contacts}
-                    dense={true}
-                  />
                 )}
               </div>
             )

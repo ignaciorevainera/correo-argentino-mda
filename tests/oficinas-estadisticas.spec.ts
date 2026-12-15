@@ -404,8 +404,8 @@ test.describe("Vista del panel con API stubbeada", () => {
 
     await page.goto("/oficinas/estadisticas");
     await expect(page.locator("[data-invgate-badge]")).toBeVisible();
-    await expect(page.locator('[data-kpi="incidentes"] [data-kpi-value]')).toHaveText("—");
-    await expect(page.locator('[data-kpi="eventos"] [data-kpi-value]')).toHaveText("—");
+    await expect(page.locator('[data-kpi="incidentes"] [data-kpi-value]')).toHaveText("-");
+    await expect(page.locator('[data-kpi="eventos"] [data-kpi-value]')).toHaveText("-");
     await expect(page.locator('[data-kpi="oficinas"] [data-kpi-value]')).toHaveText("2 / 3");
     await expect(page.locator("[data-mass-events-card]")).toBeHidden();
     await expect(page.locator("#ranking-table [data-table-row]")).toHaveCount(2);

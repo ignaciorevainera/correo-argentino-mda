@@ -1,0 +1,67 @@
+---
+import Modal from "@components/ui/Modal.astro";
+---
+
+<Modal
+  id="confirm-dialog"
+  title="Confirmar acción"
+  icon="boxicons:help-circle-filled"
+  size="sm"
+  actionsFooter
+>
+  <p
+    slot="content"
+    id="confirm-dialog-message"
+    class="text-base-content/80 text-sm leading-relaxed"
+  ></p>
+  <button
+    slot="actions"
+    type="button"
+    class="btn btn-ghost btn-sm"
+    data-confirm-cancel
+  >
+    Cancelar
+  </button>
+  <button
+    slot="actions"
+    type="button"
+    class="btn btn-error btn-sm"
+    data-confirm-ok
+  >
+    Confirmar
+  </button>
+</Modal>
+
+<script>
+  import { showConfirmDialog } from "@lib/confirmDialog";
+
+  document.addEventListener(
+    "submit",
+    (event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+      if (form.hasAttribute("data-async-form")) return;
+
+      const message = form.dataset.confirm;
+      if (!message) return;
+
+      if (form.dataset.confirmBypass === "true") {
+        delete form.dataset.confirmBypass;
+        return;
+      }
+
+      event.preventDefault();
+      if (form.dataset.confirmPending === "true") return;
+      form.dataset.confirmPending = "true";
+
+      const submitter = (event as SubmitEvent).submitter;
+      void showConfirmDialog(message).then((confirmed) => {
+        delete form.dataset.confirmPending;
+        if (!confirmed) return;
+        form.dataset.confirmBypass = "true";
+        form.requestSubmit(submitter);
+      });
+    },
+    true,
+  );
+</script>

@@ -162,14 +162,35 @@ test.describe("Etapas del workflow (admin CRUD)", () => {
       "frase descripcion dos",
     ]);
 
+    // 3b. Eliminar el ticket esperado con confirmación propia (data-async-form)
+    await page
+      .locator('button[value="delete_ticket"]')
+      .first()
+      .click();
+    const confirmTicket = page.locator("#confirm-dialog");
+    await expect(confirmTicket).toBeVisible();
+    await expect(confirmTicket).toContainText("¿Eliminar este ticket esperado?");
+    await confirmTicket.getByRole("button", { name: "Confirmar" }).click();
+    await expect
+      .poll(async () => {
+        const rows = await db
+          .select()
+          .from(workflowStageTickets)
+          .where(eq(workflowStageTickets.stageId, stageId));
+        return rows.length;
+      })
+      .toBe(0);
+
     // 4. Eliminar la etapa (el ticket cae por cascade)
-    page.on("dialog", (dialog) => dialog.accept());
     await page.goto("/admin/automatizaciones/etapas");
     await page
       .locator(`form[action$="/edit/${stageId}/eliminar"]`)
       .first()
       .locator("button")
       .click();
+    const confirmStage = page.locator("#confirm-dialog");
+    await expect(confirmStage).toBeVisible();
+    await confirmStage.getByRole("button", { name: "Confirmar" }).click();
     await page.waitForURL(/admin\/automatizaciones\/etapas(\?|$)/);
 
     const remaining = await db

@@ -101,7 +101,7 @@ const chartProps = JSON.stringify({
 
     <div class="flex items-center justify-end gap-1">
       {exportable && (
-        <div class="items-center gap-1" data-export-buttons style="display: none">
+        <div class="flex items-center gap-1" data-export-buttons hidden>
           <ActionButton
             type="button"
             variant="ghost"
@@ -296,7 +296,7 @@ function initChartCard(card: HTMLElement): void {
       toggle.setAttribute("aria-expanded", String(showingTable));
     }
     if (exportWrap) {
-      exportWrap.style.display = hasData() ? "flex" : "none";
+      exportWrap.hidden = !hasData();
     }
   }
 
@@ -317,12 +317,10 @@ function initChartCard(card: HTMLElement): void {
     if (!ctx) return;
     chart?.destroy();
     const tokens = readTokens();
-    Chart.defaults.font.family = "'Geist Variable', system-ui, sans-serif";
-    Chart.defaults.font.size = 12;
-    Chart.defaults.color = tokens.text;
-    Chart.defaults.plugins.tooltip.bodyFont = { size: 12 };
-    Chart.defaults.plugins.tooltip.titleFont = { size: 12, weight: "bold" };
-    Chart.defaults.plugins.tooltip.footerFont = { size: 12 };
+    const chartFont = {
+      family: "'Geist Variable', system-ui, sans-serif",
+      size: 12,
+    };
     const paletteLen = tokens.palette.length;
     const isDoughnut = type === "doughnut";
     const isHorizontal = type === "bar" && indexAxis === "y";
@@ -382,8 +380,16 @@ function initChartCard(card: HTMLElement): void {
             position: "bottom",
             labels: {
               color: tokens.text,
-              font: { size: 12 },
+              font: { ...chartFont },
             },
+          },
+          tooltip: {
+            titleColor: tokens.text,
+            bodyColor: tokens.text,
+            footerColor: tokens.text,
+            titleFont: { ...chartFont, weight: "bold" },
+            bodyFont: { ...chartFont },
+            footerFont: { ...chartFont },
           },
         },
         ...(isDoughnut
@@ -394,11 +400,11 @@ function initChartCard(card: HTMLElement): void {
                 scales: {
                   x: {
                     beginAtZero: true,
-                    ticks: { color: tokens.text, font: { size: 12 } },
+                    ticks: { color: tokens.text, font: { ...chartFont } },
                     grid: { color: tokens.grid },
                   },
                   y: {
-                    ticks: { color: tokens.text, font: { size: 12 } },
+                    ticks: { color: tokens.text, font: { ...chartFont } },
                     grid: { display: false },
                   },
                 },
@@ -408,7 +414,7 @@ function initChartCard(card: HTMLElement): void {
                   x: {
                     ticks: {
                       color: tokens.text,
-                      font: { size: 12 },
+                      font: { ...chartFont },
                     },
                     grid: { display: false },
                   },
@@ -416,7 +422,7 @@ function initChartCard(card: HTMLElement): void {
                     beginAtZero: true,
                     ticks: {
                       color: tokens.text,
-                      font: { size: 12 },
+                      font: { ...chartFont },
                     },
                     grid: { color: tokens.grid },
                   },
