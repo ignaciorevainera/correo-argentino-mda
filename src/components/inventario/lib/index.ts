@@ -15,6 +15,7 @@ import {
   getTerminalFilters,
   getTerminalSort,
   setTerminalSort,
+  setTerminalSearch,
   syncModelOptionsWithBrand,
 } from "./terminalsTable";
 import {
@@ -515,8 +516,16 @@ export function init(): void {
     const orphansToggle = document.getElementById(
       "filter-orphans",
     ) as HTMLInputElement | null;
+    const terminalSearchInput =
+      document.querySelector<HTMLInputElement>("#terminal-search");
 
     let needsFetch = false;
+    if (urlParams.has("search")) {
+      const initialSearch = urlParams.get("search") || "";
+      if (terminalSearchInput) terminalSearchInput.value = initialSearch;
+      setTerminalSearch(initialSearch);
+      needsFetch = true;
+    }
     if (urlParams.get("duplicates") === "true" && duplicatesToggle) {
       duplicatesToggle.checked = true;
       needsFetch = true;
