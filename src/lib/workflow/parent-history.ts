@@ -7,6 +7,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   notInArray,
   or,
@@ -15,7 +16,7 @@ import {
 } from "drizzle-orm";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { db } from "@/db";
-import { automationParents } from "@/db/schema";
+import { automationParents, workflowStages } from "@/db/schema";
 import { ACTIVE_STATUS_IDS, isActiveStatus } from "./automation-status";
 import { listClosures } from "./closures";
 import type { AutomationClosure } from "./closures";
@@ -154,6 +155,8 @@ function toSummary(
     assignedGroupId: row.assignedGroupId,
     assignedGroupName: row.assignedGroupName,
     progressPercent: row.progressPercent,
+    currentStageId: row.currentStageId,
+    currentStageName: row.currentStageName,
   };
 
   return closure ? { ...base, localClosure: closure } : base;
@@ -182,6 +185,8 @@ export interface AutomationParentsQuery {
   status?: AutomationParentStatusFilter;
   /** Región exacta (columna `region`). */
   region?: string;
+  /** Etapa actual exacta (id de `workflow_stages`, columna `current_stage_id`). */
+  etapa?: number;
   /** Bucket de antigüedad por `createdAt`. */
   age?: AutomationParentAge;
   /** Rango de creación (epoch segundos), inclusivo/excluyente. */
@@ -292,6 +297,9 @@ function buildParentsWhere(
 
   if (query.region) {
     conditions.push(eq(automationParents.region, query.region));
+  }
+  if (query.etapa !== undefined) {
+    conditions.push(eq(automationParents.currentStageId, query.etapa));
   }
   if (query.from !== undefined) {
     conditions.push(gte(automationParents.createdAt, query.from));
@@ -416,16 +424,51 @@ export function parseAutomationParentsQuery(
 
   const page = Number.parseInt(params.get("page") ?? "1", 10);
 
+  const etapaRaw = (params.get("etapa") ?? "").trim();
+  const etapaParsed = Number.parseInt(etapaRaw, 10);
+  const etapa =
+    /^\d+$/.test(etapaRaw) && Number.isInteger(etapaParsed) && etapaParsed > 0
+      ? etapaParsed
+      : undefined;
+
   return {
     q: (params.get("q") ?? "").trim(),
     status,
     region: (params.get("region") ?? "").trim() || undefined,
+    etapa,
     age,
     from: parseDateParam(params.get("from"), false),
     to: parseDateParam(params.get("to"), true),
     order,
     page: Number.isInteger(page) ? page : 1,
   };
+}
+
+/**
+ * Etapas del workflow actual (scope `workflow`) para el filtro del listado.
+ * Excluye `legacy`: el layout anterior no se ofrece como filtro.
+ */
+export function listAutomationStages(): {
+  id: number;
+  name: string;
+  scope: string;
+  position: number;
+}[] {
+  try {
+    return db
+      .select({
+        id: workflowStages.id,
+        name: workflowStages.name,
+        scope: workflowStages.scope,
+        position: workflowStages.position,
+      })
+      .from(workflowStages)
+      .where(eq(workflowStages.scope, "workflow"))
+      .orderBy(asc(workflowStages.position), asc(workflowStages.id))
+      .all();
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -548,6 +591,41 @@ export function upsertAutomationParentStatus(
   }
 }
 
+/**
+ * Padres activos a los que les falta computar (o refrescar) la etapa: nunca se
+ * computó (`current_stage_at IS NULL`) o el caso se movió desde el último
+ * cómputo (`updated_at > current_stage_at`). Excluye cierres locales.
+ */
+export function listActiveAutomationParentsNeedingStage(
+  limit = 500,
+): number[] {
+  try {
+    const closures = listClosures();
+    const conditions: (SQL | undefined)[] = [
+      inArray(automationParents.statusId, [...ACTIVE_STATUS_IDS]),
+      or(
+        isNull(automationParents.currentStageAt),
+        sql`${automationParents.updatedAt} > ${automationParents.currentStageAt}`,
+      ),
+    ];
+    if (closures.size > 0) {
+      conditions.push(
+        notInArray(automationParents.automationId, [...closures.keys()]),
+      );
+    }
+    const rows = db
+      .select({ automationId: automationParents.automationId })
+      .from(automationParents)
+      .where(and(...conditions))
+      .orderBy(desc(automationParents.updatedAt))
+      .limit(limit)
+      .all();
+    return rows.map((row) => row.automationId);
+  } catch {
+    return [];
+  }
+}
+
 /** Suma 1 al contador de reaperturas locales del padre. */
 export function incrementAutomationReopenCount(automationId: number): void {
   try {
@@ -580,6 +658,43 @@ export function updateAutomationParentProgress(
       .where(eq(automationParents.automationId, automationId))
       .run();
     markActivityDay(automationId, nowSeconds());
+  } catch {
+    return;
+  }
+}
+
+/**
+ * Resetea la etapa persistida de todos los padres para forzar un recómputo
+ * (p. ej. al cambiar la definición de "etapa actual" en `currentStageOf`).
+ */
+export function resetAutomationParentStages(): void {
+  try {
+    db.update(automationParents)
+      .set({ currentStageId: null, currentStageName: null, currentStageAt: null })
+      .run();
+  } catch {
+    return;
+  }
+}
+
+/**
+ * Persiste la etapa actual computada (mismo patrón oportunista que el progreso).
+ * `null` deja la etapa vacía y sella `current_stage_at` para no reintentar hasta
+ * que el caso se vuelva a mover.
+ */
+export function updateAutomationParentStage(
+  automationId: number,
+  stage: { stageId: number; stageName: string } | null,
+): void {
+  try {
+    db.update(automationParents)
+      .set({
+        currentStageId: stage?.stageId ?? null,
+        currentStageName: stage?.stageName ?? null,
+        currentStageAt: nowSeconds(),
+      })
+      .where(eq(automationParents.automationId, automationId))
+      .run();
   } catch {
     return;
   }

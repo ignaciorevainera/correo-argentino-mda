@@ -39,7 +39,7 @@ import {
   mapTaskStatusToLifecycle,
 } from "./node-status";
 import type { WorkflowNodeLifecycle, WorkflowProgress } from "./node-status";
-import { buildStageGroups, loadWorkflowTemplate } from "./stages";
+import { buildStageGroups, currentStageOf, loadWorkflowTemplate } from "./stages";
 import type { StageGrouping, WorkflowKind } from "./stages";
 import { isFinalizedStatus, buildStatusNameLookup } from "./automation-status";
 import { parseScheduledDate, parseOpeningHours } from "./schedule";
@@ -73,6 +73,7 @@ import type { AutomationClosure } from "./closures";
 import { invalidateDiscoveryCache } from "./discovery";
 import {
   updateAutomationParentProgress,
+  updateAutomationParentStage,
   upsertAutomationParentStatus,
 } from "./parent-history";
 import {
@@ -1057,6 +1058,9 @@ async function resolveAutomationDetailUncached(
 
   const progress = computeWorkflowProgress(nodes.map((node) => node.lifecycle));
   updateAutomationParentProgress(automationId, progress);
+  if (template) {
+    updateAutomationParentStage(automationId, currentStageOf(stages));
+  }
 
   /**
    * Cierre automático oportunista: cuando el detalle se calcula (apertura del
