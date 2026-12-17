@@ -99,6 +99,7 @@ test.describe("Listado de /automatizaciones", () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.locator('select[name="status"]')).toBeVisible();
     await expect(dialog.locator('select[name="region"]')).toBeVisible();
+    await expect(dialog.locator('select[name="etapa"]')).toBeVisible();
     await expect(dialog.locator('select[name="age"]')).toBeVisible();
     await expect(dialog.locator('input[name="from"]')).toBeVisible();
     await expect(dialog.locator('input[name="to"]')).toBeVisible();
@@ -108,6 +109,59 @@ test.describe("Listado de /automatizaciones", () => {
     await dialog.locator('select[name="age"]').selectOption("30+");
     await dialog.getByRole("button", { name: "Aplicar filtros" }).click();
     await page.waitForURL(/[?&]age=30/);
+  });
+
+  test("filtra por etapa desde el drawer", async ({ context, page }) => {
+    await setSessionCookie(context, agentUser.signedSessionId);
+    await page.goto("/automatizaciones");
+
+    const openBtn = page.locator("[data-open-filters]");
+    test.skip(
+      (await openBtn.count()) === 0,
+      "Sin listado cargado: no hay botón de filtros.",
+    );
+
+    await openBtn.first().click();
+    const dialog = page.getByRole("dialog", { name: "Filtros del listado" });
+    const etapaSelect = dialog.locator('select[name="etapa"]');
+    await expect(etapaSelect).toBeVisible();
+
+    // Solo etapas del workflow actual: legacy no aparece como opción.
+    const optionLabels = await etapaSelect.locator("option").evaluateAll(
+      (options) =>
+        options
+          .map((o) => (o.textContent ?? "").trim())
+          .filter((t) => t && t !== "Todas"),
+    );
+    expect(optionLabels).toHaveLength(4);
+    expect(optionLabels.some((t) => /Revisión final y cierre/.test(t))).toBe(
+      false,
+    );
+    expect(optionLabels.some((t) => /^Etapa 2 — Implementación/.test(t))).toBe(
+      false,
+    );
+
+    // La etapa renumerada del seed existe como opción del filtro.
+    const etapaValue = await etapaSelect
+      .locator("option")
+      .evaluateAll((options) =>
+        options.find((o) => /Etapa 3 — Implementación/.test(o.textContent ?? ""))
+          ?.getAttribute("value") ?? null,
+      );
+    expect(etapaValue).toBeTruthy();
+
+    await dialog.locator('select[name="status"]').selectOption("active");
+    await etapaSelect.selectOption(String(etapaValue));
+    await dialog.getByRole("button", { name: "Aplicar filtros" }).click();
+    await page.waitForURL(/etapa=\d+/);
+    expect(page.url()).toContain("status=active");
+
+    // El deep-link combinado status=active + etapa responde 200.
+    const response = await context.request.get(
+      `/automatizaciones?status=active&etapa=${etapaValue}`,
+      { maxRedirects: 0 },
+    );
+    expect(response.status()).toBe(200);
   });
 
   test("filtros de región/antigüedad/orden responden 200", async ({

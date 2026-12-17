@@ -76,7 +76,13 @@ function windowHref(value: string): string {
 
 /** Href al listado de automatizaciones con filtros (deep-link). */
 function listHref(
-  overrides: { status?: string; q?: string; region?: string; age?: string } = {},
+  overrides: {
+    status?: string;
+    q?: string;
+    region?: string;
+    etapa?: string | number;
+    age?: string;
+  } = {},
 ): string {
   const params = new URLSearchParams();
   if (overrides.status && overrides.status !== "all") {
@@ -84,6 +90,9 @@ function listHref(
   }
   if (overrides.q) params.set("q", overrides.q);
   if (overrides.region) params.set("region", overrides.region);
+  if (overrides.etapa !== undefined && overrides.etapa !== "") {
+    params.set("etapa", String(overrides.etapa));
+  }
   if (overrides.age) params.set("age", overrides.age);
   const search = params.toString();
   return resolveUrl(`/automatizaciones${search ? `?${search}` : ""}`);
@@ -144,6 +153,10 @@ const idleMax = metrics
 
 const backlogMax = metrics
   ? Math.max(1, ...metrics.backlog.map((bucket) => bucket.count))
+  : 1;
+
+const stageMax = metrics
+  ? Math.max(1, ...metrics.byStage.map((stage) => stage.count))
   : 1;
 
 // Monitoreo post-automatización: errores Mosaic tras el cierre.
@@ -559,6 +572,50 @@ const KIND_META = {
             )}
           </SectionCard>
         </div>
+
+        <SectionCard
+          title="WIP por etapa"
+          description="Casos en curso según la etapa actual del workflow."
+          icon="boxicons:git-branch-filled"
+        >
+          <div slot="description" class="flex items-center gap-1">
+            Casos en curso por etapa
+            <MetricInfo label={def.stage.label} description={def.stage.description} />
+          </div>
+          {metrics.byStage.length === 0 ? (
+            <p class="text-base-content/50 text-sm italic">
+              No hay casos en curso.
+            </p>
+          ) : (
+            <ul class="flex flex-col gap-3">
+              {metrics.byStage.map((stage) => (
+                <li class="flex flex-col gap-1">
+                  <div class="flex items-baseline justify-between gap-2 text-sm">
+                    {stage.stageId !== null ? (
+                      <a
+                        href={listHref({ status: "active", etapa: stage.stageId })}
+                        class="text-base-content/80 hover:acc-text"
+                      >
+                        {stage.label}
+                      </a>
+                    ) : (
+                      <span class="text-base-content/60">{stage.label}</span>
+                    )}
+                    <span class="text-base-content font-semibold tabular-nums">
+                      {stage.count}
+                    </span>
+                  </div>
+                  <div class="bg-base-200 h-2.5 overflow-hidden rounded-sm">
+                    <div
+                      class="acc-surface h-full rounded-sm"
+                      style={`width:${Math.round((stage.count / stageMax) * 100)}%`}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SectionCard>
 
         <SectionCard
           title="Sucursales con errores post-automatización"
