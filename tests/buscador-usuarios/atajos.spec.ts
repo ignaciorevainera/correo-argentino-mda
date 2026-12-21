@@ -44,6 +44,8 @@ test.describe("Buscador de usuarios: copiar todo e historial reciente", () => {
     page,
   }) => {
     await page.goto("/buscador-usuarios", { waitUntil: "domcontentloaded" });
+    // initSearchState enfoca el input al inicializar: garantiza listeners listos.
+    await expect(page.locator("#search-input")).toBeFocused(RESULT);
     await page.fill("#search-input", DNI);
     await page.waitForSelector("#results-grid > *", RESULT);
 
@@ -64,6 +66,7 @@ test.describe("Buscador de usuarios: copiar todo e historial reciente", () => {
     page,
   }) => {
     await page.goto("/buscador-usuarios", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#search-input")).toBeFocused(RESULT);
     await page.fill("#search-input", DNI);
     await page.waitForSelector("#results-grid > *", RESULT);
 
