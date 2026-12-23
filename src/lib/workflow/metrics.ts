@@ -30,6 +30,8 @@ export interface MetricsParentRow {
   region?: string | null;
   assignedGroupName?: string | null;
   progressPercent?: number | null;
+  currentStageId?: number | null;
+  currentStageName?: string | null;
   reopenCount?: number;
   lastSeenAt?: number | null;
 }
@@ -99,6 +101,14 @@ export interface GroupStat {
   medianLeadDays: number | null;
 }
 
+/** Casos en curso agrupados por etapa actual del workflow. */
+export interface StageWipStat {
+  /** Id de la etapa; null = casos activos sin etapa computada todavía. */
+  stageId: number | null;
+  label: string;
+  count: number;
+}
+
 export interface MetricsWindow {
   /** Días de la ventana; null = histórico completo. */
   days: number | null;
@@ -154,6 +164,8 @@ export interface AutomationMetrics {
     missingRegion: number;
   };
   byRegion: GroupStat[];
+  /** WIP (casos en curso) por etapa actual del workflow. */
+  byStage: StageWipStat[];
   throughput: MonthlyThroughput[];
   /** Mediana/p90 de tiempo de ciclo por mes (casos resueltos en el mes). */
   leadTimeByMonth: MonthlyLeadTime[];
@@ -669,6 +681,23 @@ export function computeAutomationMetrics(
     row.region ? { key: row.region, label: row.region } : null,
   );
 
+  const stageGroups = new Map<string, StageWipStat>();
+  for (const item of active) {
+    const stageId = item.row.currentStageId ?? null;
+    const key = stageId === null ? "sin-etapa" : String(stageId);
+    let stat = stageGroups.get(key);
+    if (!stat) {
+      stat = {
+        stageId,
+        label: item.row.currentStageName ?? "Sin etapa",
+        count: 0,
+      };
+      stageGroups.set(key, stat);
+    }
+    stat.count += 1;
+  }
+  const byStage = [...stageGroups.values()].sort((a, b) => b.count - a.count);
+
   const current = {
     created: cohort.length,
     finalized: finalized.length,
@@ -747,6 +776,7 @@ export function computeAutomationMetrics(
       missingRegion,
     },
     byRegion,
+    byStage,
     throughput,
     leadTimeByMonth,
     backlog,
@@ -853,6 +883,8 @@ export function getAutomationMetrics(
         region: automationParents.region,
         assignedGroupName: automationParents.assignedGroupName,
         progressPercent: automationParents.progressPercent,
+        currentStageId: automationParents.currentStageId,
+        currentStageName: automationParents.currentStageName,
         reopenCount: automationParents.reopenCount,
         lastSeenAt: automationParents.lastSeenAt,
       })
@@ -953,6 +985,12 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = [
     label: "Por región",
     description:
       "Volumen, casos en curso y tiempo de ciclo agrupados por región de la sucursal.",
+  },
+  {
+    key: "stage",
+    label: "WIP por etapa",
+    description:
+      "Casos en curso agrupados por la etapa actual del workflow. La etapa se completa al abrir el caso o vía el backfill de activos.",
   },
   {
     key: "leadTimeByMonth",
