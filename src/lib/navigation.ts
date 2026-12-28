@@ -134,7 +134,7 @@ export const navSections: NavSection[] = [
           },
           {
             href: "/reportes/solicitudes-ytd",
-            label: "Solicitudes del año",
+            label: "Solicitudes (12 meses)",
             icon: "boxicons:trending-up",
           },
           {

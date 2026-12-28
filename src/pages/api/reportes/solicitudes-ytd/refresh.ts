@@ -20,7 +20,7 @@ export const POST: APIRoute = async ({ locals }) => {
     if (locals.user?.role === "admin") {
       await logAdminFromAstro(
         locals,
-        "Actualizó manualmente las métricas de solicitudes YTD",
+        "Actualizó manualmente las métricas de solicitudes (12 meses)",
       );
     }
     return jsonResponse({

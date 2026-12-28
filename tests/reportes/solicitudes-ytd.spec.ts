@@ -13,7 +13,7 @@ test.afterAll(async () => {
   if (adminUser) await cleanupTestUser(adminUser.userId, adminUser.sessionId);
 });
 
-test("Solicitudes YTD: tendencia por canal (6m cerrados), gráfico, tabla y Word", async ({
+test("Solicitudes (12 meses): tendencia por canal (6m cerrados), gráfico, tabla y Word", async ({
   context,
   page,
 }) => {
@@ -21,7 +21,7 @@ test("Solicitudes YTD: tendencia por canal (6m cerrados), gráfico, tabla y Word
   const response = await page.goto("/reportes/solicitudes-ytd");
   expect(response?.status()).toBe(200);
 
-  await expect(page.locator("h1")).toContainText("Solicitudes en lo que va del año");
+  await expect(page.locator("h1")).toContainText("Solicitudes (Últimos 12 meses)");
   await expect(page.getByText(/meses? cerrados?/i).first()).toBeVisible();
   await expect(page.getByText(/en curso/i).first()).toBeVisible();
 
@@ -55,15 +55,16 @@ test("Solicitudes YTD: tendencia por canal (6m cerrados), gráfico, tabla y Word
   const downloadPromise = page.waitForEvent("download");
   await page.locator("#btn-export-word-ytd").click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/\.doc$/);
+  expect(download.suggestedFilename()).toMatch(/^Informe_Solicitudes_12m_\d{4}-\d{2}\.doc$/);
 
   const filePath = await download.path();
   expect(filePath).toBeTruthy();
   const docContent = fs.readFileSync(filePath!, "utf-8");
   expect(docContent).toContain("Tendencia por Canal");
+  expect(docContent).toContain("Últimos 12 meses");
 });
 
-test("Dashboard /reportes: widget Solicitudes del año muestra Meses cerrados", async ({
+test("Dashboard /reportes: widget Solicitudes (12 meses) muestra Meses cerrados", async ({
   context,
   page,
 }) => {
@@ -71,6 +72,7 @@ test("Dashboard /reportes: widget Solicitudes del año muestra Meses cerrados", 
   const response = await page.goto("/reportes");
   expect(response?.status()).toBe(200);
 
-  await expect(page.getByText("Solicitudes del año")).toBeVisible();
-  await expect(page.getByText("Meses cerrados")).toBeVisible();
+  const widgets = page.locator('section[aria-label="Widgets de resumen y analítica"]');
+  await expect(widgets.getByText("Solicitudes (12 meses)")).toBeVisible();
+  await expect(widgets.getByText("Meses cerrados")).toBeVisible();
 });
