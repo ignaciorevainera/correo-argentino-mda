@@ -1,8 +1,8 @@
 import "dotenv/config";
 import {
   getAutomationParentsDataAsOf,
+  invalidateActiveAutomationParentStageFreshness,
   listActiveAutomationParentsNeedingStage,
-  resetAutomationParentStages,
 } from "@lib/workflow/parent-history";
 import { backfillAutomationStages } from "@lib/workflow/stage-backfill";
 
@@ -14,8 +14,10 @@ import { backfillAutomationStages } from "@lib/workflow/stage-backfill";
  *
  * DRY-RUN por defecto: lista candidatos sin escribir. `--apply` resuelve cada
  * caso (links + bulk + nodos) y persiste la etapa. `--reset` (junto a
- * `--apply`) limpia la etapa de todos los padres para recomputar con una
- * definición nueva de `currentStageOf`. Idempotente.
+ * `--apply`) invalida solo la marca de frescura de los activos elegibles
+ * (conservando la etapa persistida hasta el recálculo) para recomputar con una
+ * definición nueva de `currentStageOf`; los casos finalizados no se tocan.
+ * Idempotente.
  *
  * Uso:
  *   npx tsx scripts/backfill-automation-stages.mts            # dry-run
@@ -46,8 +48,10 @@ async function main(): Promise<void> {
       );
       return;
     }
-    resetAutomationParentStages();
-    console.log("Etapas persistidas reseteadas (se recomputarán los activos).");
+    const invalidated = invalidateActiveAutomationParentStageFreshness();
+    console.log(
+      `Frescura invalidada para ${invalidated} activos sin cierre local (se conservan las etapas hasta el recálculo).`,
+    );
   }
 
   const candidates = listActiveAutomationParentsNeedingStage(limit);
@@ -72,6 +76,12 @@ async function main(): Promise<void> {
   console.log(
     `Resultado: ${result.updated} actualizadas, ${result.failed} fallidas de ${result.candidates} candidatas.`,
   );
+  const remaining = listActiveAutomationParentsNeedingStage(limit).length;
+  if (remaining > 0) {
+    console.log(
+      `Quedan ${remaining} candidatas pendientes: volvé a correr el script para completarlas.`,
+    );
+  }
 }
 
 void main().catch((error) => {

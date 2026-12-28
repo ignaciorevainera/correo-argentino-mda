@@ -1,14 +1,16 @@
 import "dotenv/config";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "../src/db";
 import { automationParents } from "../src/db/schema";
 import {
   getAutomationParentsDataAsOf,
+  invalidateActiveAutomationParentStageFreshness,
   listAutomationParentsForExport,
   listAutomationParentsPage,
   listAutomationRegions,
   listRecentAutomationParents,
   parseAutomationParentsQuery,
+  updateAutomationParentStage,
   upsertAutomationParentStatus,
   upsertAutomationParents,
 } from "../src/lib/workflow/parent-history";
@@ -268,6 +270,84 @@ try {
     );
   } finally {
     cleanupFilters();
+  }
+}
+
+// Invalidación de frescura de etapa: preserva valores y no toca finalizados.
+{
+  const now = nowSeconds();
+  const sIds = [999999921, 999999922];
+  const cleanupStages = () => {
+    try {
+      db.delete(automationParents)
+        .where(inArray(automationParents.automationId, sIds))
+        .run();
+    } catch {
+      /* noop */
+    }
+  };
+
+  cleanupStages();
+  try {
+    upsertAutomationParents([
+      {
+        id: sIds[0],
+        prettyId: "#s1",
+        branchCode: "ZZTESTS1",
+        branchName: "Stage Uno",
+        displayName: "Automatización Stage 1",
+        statusId: 2,
+        isActive: true,
+        createdAt: now - 100,
+        updatedAt: now - 100,
+        closedAt: null,
+      },
+      {
+        id: sIds[1],
+        prettyId: "#s2",
+        branchCode: "ZZTESTS2",
+        branchName: "Stage Dos",
+        displayName: "Automatización Stage 2",
+        statusId: 6,
+        isActive: false,
+        createdAt: now - 200,
+        updatedAt: now - 200,
+        closedAt: now - 50,
+      },
+    ]);
+
+    updateAutomationParentStage(sIds[0], { stageId: 3, stageName: "Etapa 3" });
+    updateAutomationParentStage(sIds[1], { stageId: 4, stageName: "Etapa 4" });
+
+    invalidateActiveAutomationParentStageFreshness(sIds);
+
+    const [activeRow] = db
+      .select()
+      .from(automationParents)
+      .where(eq(automationParents.automationId, sIds[0]))
+      .all();
+    const [finalRow] = db
+      .select()
+      .from(automationParents)
+      .where(eq(automationParents.automationId, sIds[1]))
+      .all();
+
+    check(
+      "invalidación limpia frescura del activo",
+      activeRow?.currentStageAt === null,
+    );
+    check(
+      "invalidación conserva la etapa del activo",
+      activeRow?.currentStageId === 3 && activeRow?.currentStageName === "Etapa 3",
+    );
+    check(
+      "invalidación no toca al finalizado",
+      finalRow?.currentStageAt != null &&
+        finalRow?.currentStageId === 4 &&
+        finalRow?.currentStageName === "Etapa 4",
+    );
+  } finally {
+    cleanupStages();
   }
 }
 

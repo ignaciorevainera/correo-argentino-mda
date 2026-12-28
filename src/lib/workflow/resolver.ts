@@ -257,12 +257,24 @@ const detailCache = new Map<number, CachedDetailEntry>();
 const inflightDetail = new Map<number, Promise<AutomationDetailResult>>();
 
 /**
- * Generación global del cache de detalle. Se incrementa al invalidar; cada
- * pipeline captura la generación al arrancar y sólo publica su resultado si
- * sigue vigente. Evita que un cierre/reapertura sea pisado por un resolve que
- * arrancó antes de la mutación.
+ * Generación del cache de detalle POR automatización. Se incrementa al
+ * invalidar ese ID; cada pipeline captura la generación de su automationId al
+ * arrancar y sólo publica su resultado si sigue vigente. Evita que un
+ * cierre/reapertura sea pisado por un resolve que arrancó antes de la mutación
+ * sin invalidar publicaciones en vuelo de otros IDs.
  */
-let detailCacheGeneration = 0;
+const detailCacheGenerationById = new Map<number, number>();
+
+function detailGenerationOf(automationId: number): number {
+  return detailCacheGenerationById.get(automationId) ?? 0;
+}
+
+function bumpDetailGeneration(automationId: number): void {
+  detailCacheGenerationById.set(
+    automationId,
+    detailGenerationOf(automationId) + 1,
+  );
+}
 
 function runDetailPipeline(
   automationId: number,
@@ -272,13 +284,13 @@ function runDetailPipeline(
     return existing;
   }
 
-  const generation = detailCacheGeneration;
+  const generation = detailGenerationOf(automationId);
 
   let promise!: Promise<AutomationDetailResult>;
   promise = (async () => {
     try {
       const result = await resolveAutomationDetailUncached(automationId);
-      if (result.ok && generation === detailCacheGeneration) {
+      if (result.ok && generation === detailGenerationOf(automationId)) {
         detailCache.set(automationId, {
           result,
           expiresAt: Date.now() + DETAIL_CACHE_TTL_MS,
@@ -365,7 +377,7 @@ export async function resolveAutomationDetail(
  * no sirva un `closure` viejo.
  */
 export function invalidateAutomationDetail(automationId: number): void {
-  detailCacheGeneration += 1;
+  bumpDetailGeneration(automationId);
   detailCache.delete(automationId);
   inflightDetail.delete(automationId);
   deletePersistedCache(getDetailCacheKey(automationId));

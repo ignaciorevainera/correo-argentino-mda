@@ -664,16 +664,37 @@ export function updateAutomationParentProgress(
 }
 
 /**
- * Resetea la etapa persistida de todos los padres para forzar un recómputo
- * (p. ej. al cambiar la definición de "etapa actual" en `currentStageOf`).
+ * Invalida la marca de frescura (`current_stage_at`) solo de los padres activos
+ * elegibles para recómputo (sin cierre local), conservando `current_stage_id`/
+ * `current_stage_name` hasta que el recálculo los reemplace. Los casos
+ * finalizados/históricos no se tocan. Devuelve la cantidad de filas afectadas.
  */
-export function resetAutomationParentStages(): void {
+export function invalidateActiveAutomationParentStageFreshness(
+  automationIds?: readonly number[],
+): number {
   try {
-    db.update(automationParents)
-      .set({ currentStageId: null, currentStageName: null, currentStageAt: null })
+    const closures = listClosures();
+    const conditions: (SQL | undefined)[] = [
+      inArray(automationParents.statusId, [...ACTIVE_STATUS_IDS]),
+    ];
+    if (closures.size > 0) {
+      conditions.push(
+        notInArray(automationParents.automationId, [...closures.keys()]),
+      );
+    }
+    if (automationIds && automationIds.length > 0) {
+      conditions.push(
+        inArray(automationParents.automationId, [...automationIds]),
+      );
+    }
+    const result = db
+      .update(automationParents)
+      .set({ currentStageAt: null })
+      .where(and(...conditions))
       .run();
+    return result.changes;
   } catch {
-    return;
+    return 0;
   }
 }
 
