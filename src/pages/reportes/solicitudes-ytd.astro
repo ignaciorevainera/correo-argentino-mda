@@ -21,7 +21,9 @@ const report = await getYtdRequestsReport();
 const { summary } = report;
 const significantPeak = detectSignificantPeakMonth(summary.monthlyBreakdown);
 const majorReport =
-  report.configured && report.dataSource === "invgate"
+  report.configured &&
+  report.dataSource === "invgate" &&
+  summary.hasDateBreakdown
     ? await getMajorIncidentsForPeakMonth(summary)
     : null;
 
@@ -125,7 +127,9 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
           errorMsg="Error al refrescar solicitudes (últimos 12 meses)"
         />
         {
-          report.configured && report.dataSource === "invgate" && (
+          report.configured &&
+            report.dataSource === "invgate" &&
+            summary.hasDateBreakdown && (
             <div class="dropdown dropdown-end">
               <button
                 type="button"
@@ -208,7 +212,7 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
     {
       report.configured && report.dataSource === "invgate" && (
         <div class="mt-6 space-y-6">
-          {!summary.hasDateBreakdown && (
+          {!summary.hasDateBreakdown ? (
             <div role="alert" class="alert alert-warning shadow-xs">
               <Icon name="boxicons:info-circle-filled" size={24} is:inline class="shrink-0" />
               <div class="text-sm">
@@ -216,12 +220,13 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
                   ? "El Data Export de InvGate"
                   : `La vista #${report.viewId}`}{" "}
                 no incluye la columna <span class="font-semibold">Fecha de creación</span>.
-                Agregala en InvGate para habilitar el desglose mes a mes.
+                Las métricas y exportaciones de los últimos 12 meses están deshabilitadas hasta
+                agregarla en InvGate, porque el archivo puede contener registros fuera del período.
               </div>
             </div>
-          )}
-
-          {summary.hasDateBreakdown && !summary.hasFullWindow && (
+          ) : (
+            <>
+          {!summary.hasFullWindow && (
             <div role="alert" class="alert alert-info shadow-xs">
               <Icon name="boxicons:info-circle-filled" size={24} is:inline class="shrink-0" />
               <div class="text-sm">
@@ -570,6 +575,8 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
                 </div>
               )}
             </section>
+          )}
+            </>
           )}
         </div>
       )

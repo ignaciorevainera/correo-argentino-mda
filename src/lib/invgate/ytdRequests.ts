@@ -979,6 +979,32 @@ function buildRollingWindowSummary(params: {
   };
 }
 
+function buildMissingDateSummary(
+  now: Date,
+  windowSlots: MonthWindowSlot[],
+  windowEndKey: string,
+  hasSourceCol: boolean,
+): YtdRequestsSummary {
+  return {
+    year: now.getFullYear(),
+    windowStartKey: windowSlots[0]?.key ?? windowEndKey,
+    windowEndKey,
+    windowLabel: "",
+    hasFullWindow: false,
+    monthsElapsed: 0,
+    closedMonthsCount: 0,
+    closedTotalYtd: 0,
+    totalYtd: 0,
+    monthlyAverage: 0,
+    currentMonthProjection: null,
+    hasDateBreakdown: false,
+    monthlyBreakdown: [],
+    hasSourceBreakdown: hasSourceCol,
+    sourceBreakdown: [],
+    channelTrend6m: EMPTY_CHANNEL_TREND,
+  };
+}
+
 /**
  * Parser lineal de CSV sin alocar ~115k objetos en memoria.
  * Si `closedSnapshot` corresponde a la misma ventana (`windowEndKey`) y tiene
@@ -1016,9 +1042,15 @@ export function computeYtdSummaryFromCsv(
   const closedSlotKeys = new Set(windowSlots.slice(0, -1).map((s) => s.key));
   const windowEndKey = windowSlots[windowSlots.length - 1]?.key ?? getMonthKey(now);
 
+  if (dateColIdx < 0) {
+    return {
+      summary: buildMissingDateSummary(now, windowSlots, windowEndKey, sourceColIdx >= 0),
+      closedSnapshot: null,
+    };
+  }
+
   const canReuseClosed = Boolean(
     closedSnapshot &&
-      dateColIdx >= 0 &&
       closedSnapshot.windowEndKey === windowEndKey &&
       closedSnapshot.hasFullClosedWindow &&
       closedSnapshot.windowCountsByMonth &&
@@ -1032,7 +1064,6 @@ export function computeYtdSummaryFromCsv(
   const countsByMonthMap = new Map<string, number>();
   const countsBySource = new Map<string, number>();
   const closedCountsBySource = new Map<string, number>();
-  let totalNoDate = 0;
 
   if (canReuseClosed && closedSnapshot) {
     for (const [mKey, c] of Object.entries(closedSnapshot.windowCountsByMonth)) {
@@ -1059,72 +1090,35 @@ export function computeYtdSummaryFromCsv(
     if (!line.trim()) continue;
 
     const fields = splitCsvLine(line, delimiter);
+    const parsed = parseInvgateDate(fields[dateColIdx]);
+    if (!parsed) continue;
 
-    if (dateColIdx >= 0) {
-      const parsed = parseInvgateDate(fields[dateColIdx]);
-      if (!parsed) continue;
+    const mKey = formatMonthKey(parsed.getFullYear(), parsed.getMonth() + 1);
+    if (sourceColIdx >= 0 && !canReuseClosed && closedWindowKeys.has(mKey)) {
+      const rawSrc = fields[sourceColIdx] ?? "";
+      recordClosedWindowCount(
+        closedWindowCounts,
+        mKey,
+        normalizeMainChannelLabel(rawSrc),
+      );
+    }
 
-      const mKey = formatMonthKey(parsed.getFullYear(), parsed.getMonth() + 1);
-      if (sourceColIdx >= 0 && !canReuseClosed && closedWindowKeys.has(mKey)) {
-        const rawSrc = fields[sourceColIdx] ?? "";
-        recordClosedWindowCount(
-          closedWindowCounts,
-          mKey,
-          normalizeMainChannelLabel(rawSrc),
+    if (!windowKeys.has(mKey)) continue;
+    if (canReuseClosed && closedSlotKeys.has(mKey)) continue;
+
+    countsByMonthMap.set(mKey, (countsByMonthMap.get(mKey) ?? 0) + 1);
+
+    if (sourceColIdx >= 0) {
+      const rawSrc = fields[sourceColIdx];
+      const label = rawSrc && rawSrc.trim() ? rawSrc.trim() : "Sin especificar";
+      countsBySource.set(label, (countsBySource.get(label) ?? 0) + 1);
+      if (!canReuseClosed && closedSlotKeys.has(mKey)) {
+        closedCountsBySource.set(
+          label,
+          (closedCountsBySource.get(label) ?? 0) + 1,
         );
       }
-
-      if (!windowKeys.has(mKey)) continue;
-      if (canReuseClosed && closedSlotKeys.has(mKey)) continue;
-
-      countsByMonthMap.set(mKey, (countsByMonthMap.get(mKey) ?? 0) + 1);
-
-      if (sourceColIdx >= 0) {
-        const rawSrc = fields[sourceColIdx];
-        const label = rawSrc && rawSrc.trim() ? rawSrc.trim() : "Sin especificar";
-        countsBySource.set(label, (countsBySource.get(label) ?? 0) + 1);
-        if (!canReuseClosed && closedSlotKeys.has(mKey)) {
-          closedCountsBySource.set(
-            label,
-            (closedCountsBySource.get(label) ?? 0) + 1,
-          );
-        }
-      }
-    } else {
-      totalNoDate += 1;
-      if (sourceColIdx >= 0) {
-        const rawSrc = fields[sourceColIdx];
-        const label = rawSrc && rawSrc.trim() ? rawSrc.trim() : "Sin especificar";
-        countsBySource.set(label, (countsBySource.get(label) ?? 0) + 1);
-      }
     }
-  }
-
-  if (dateColIdx < 0) {
-    return {
-      summary: {
-        year: now.getFullYear(),
-        windowStartKey: windowSlots[0]?.key ?? windowEndKey,
-        windowEndKey,
-        windowLabel: "",
-        hasFullWindow: false,
-        monthsElapsed: ROLLING_WINDOW_MONTHS,
-        closedMonthsCount: 0,
-        closedTotalYtd: 0,
-        totalYtd: totalNoDate,
-        monthlyAverage: Math.round(totalNoDate / ROLLING_WINDOW_MONTHS),
-        currentMonthProjection: null,
-        hasDateBreakdown: false,
-        monthlyBreakdown: [],
-        hasSourceBreakdown: sourceColIdx >= 0,
-        sourceBreakdown:
-          sourceColIdx >= 0
-            ? buildSourceBreakdown(countsBySource, totalNoDate, ROLLING_WINDOW_MONTHS)
-            : [],
-        channelTrend6m: EMPTY_CHANNEL_TREND,
-      },
-      closedSnapshot: null,
-    };
   }
 
   const { summary, hasFullClosedWindow } = buildRollingWindowSummary({
@@ -1344,30 +1338,12 @@ export function computeYtdSummary(
   };
 
   if (!dateColId) {
-    const totalYtd = rows.length;
-    for (const row of rows) {
-      recordSource(row);
-    }
-    return {
-      year: now.getFullYear(),
-      windowStartKey: windowSlots[0]?.key ?? windowEndKey,
+    return buildMissingDateSummary(
+      now,
+      windowSlots,
       windowEndKey,
-      windowLabel: "",
-      hasFullWindow: false,
-      monthsElapsed: rows.length > 0 ? ROLLING_WINDOW_MONTHS : 0,
-      closedMonthsCount: 0,
-      closedTotalYtd: 0,
-      totalYtd,
-      monthlyAverage: rows.length > 0 ? Math.round(totalYtd / ROLLING_WINDOW_MONTHS) : 0,
-      currentMonthProjection: null,
-      hasDateBreakdown: false,
-      monthlyBreakdown: [],
-      hasSourceBreakdown: Boolean(sourceColId),
-      sourceBreakdown: sourceColId
-        ? buildSourceBreakdown(countsBySource, totalYtd, ROLLING_WINDOW_MONTHS)
-        : [],
-      channelTrend6m: EMPTY_CHANNEL_TREND,
-    };
+      Boolean(sourceColId),
+    );
   }
 
   const closedWindowSlots = getLastClosedMonthWindows(now, 6);

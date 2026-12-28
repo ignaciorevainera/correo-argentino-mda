@@ -159,6 +159,7 @@ try {
 // 7. Solicitudes últimos 12 meses (InvGate)
 let ytdMetrics = {
   configured: false,
+  hasDateBreakdown: false,
   windowLabel: "",
   totalYtd: 0,
   monthlyAverage: 0,
@@ -169,6 +170,7 @@ try {
   const ytdReport = await getYtdRequestsReport();
   ytdMetrics = {
     configured: ytdReport.configured,
+    hasDateBreakdown: ytdReport.summary.hasDateBreakdown,
     windowLabel: ytdReport.summary.windowLabel,
     totalYtd: ytdReport.summary.totalYtd,
     monthlyAverage: ytdReport.summary.monthlyAverage,
@@ -609,7 +611,13 @@ const quickShortcuts = [
             icon="boxicons:trending-up"
             iconTone="text-secondary"
             iconBoxTone="bg-secondary/10"
-            badge={ytdMetrics.configured ? (ytdMetrics.windowLabel || `${ytdMetrics.monthsElapsed}m`) : "Sin configurar"}
+            badge={
+              !ytdMetrics.configured
+                ? "Sin configurar"
+                : !ytdMetrics.hasDateBreakdown
+                  ? "Sin fecha"
+                  : ytdMetrics.windowLabel || `${ytdMetrics.monthsElapsed}m`
+            }
             badgeTone="badge-soft badge-secondary"
           >
             <div class="space-y-3 text-sm">
@@ -620,7 +628,7 @@ const quickShortcuts = [
                   Promedio mensual
                 </span>
                 <span class="text-secondary font-mono text-sm font-bold">
-                  {ytdMetrics.configured
+                  {ytdMetrics.configured && ytdMetrics.hasDateBreakdown
                     ? `${ytdMetrics.monthlyAverage.toLocaleString("es-AR")} / mes`
                     : "-"}
                 </span>
@@ -632,7 +640,7 @@ const quickShortcuts = [
                   Total período
                 </span>
                 <span class="text-base-content font-mono text-sm font-bold">
-                  {ytdMetrics.configured
+                  {ytdMetrics.configured && ytdMetrics.hasDateBreakdown
                     ? ytdMetrics.totalYtd.toLocaleString("es-AR")
                     : "-"}
                 </span>
@@ -642,9 +650,11 @@ const quickShortcuts = [
                   {ytdMetrics.closedMonthsCount > 0 ? "Meses cerrados" : "Meses en ventana"}
                 </span>
                 <span class="text-base-content font-mono text-sm font-bold">
-                  {ytdMetrics.closedMonthsCount > 0
-                    ? ytdMetrics.closedMonthsCount
-                    : ytdMetrics.monthsElapsed}
+                  {ytdMetrics.configured && ytdMetrics.hasDateBreakdown
+                    ? ytdMetrics.closedMonthsCount > 0
+                      ? ytdMetrics.closedMonthsCount
+                      : ytdMetrics.monthsElapsed
+                    : "-"}
                 </span>
               </div>
             </div>

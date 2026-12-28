@@ -266,17 +266,28 @@ describe("computeYtdSummary (rolling 12 months including current)", () => {
     assert.equal(summary.currentMonthProjection, null);
   });
 
-  it("handles missing creation date column gracefully by computing average over 12 months", () => {
+  it("returns insufficient-data state when creation date column is missing (no unfiltered 12m totals)", () => {
     const now = new Date(2026, 3, 10); // Abril 2026
-    const metadata = [{ id: "incident_id", label: "ID" }];
-    const rows = Array.from({ length: 24 }, (_, i) => ({ incident_id: i + 1 }));
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "source", label: "Origen" },
+    ];
+    const rows = Array.from({ length: 24 }, (_, i) => ({
+      incident_id: i + 1,
+      source: "Web",
+    }));
 
     const summary = computeYtdSummary(rows, metadata, now);
-    assert.equal(summary.totalYtd, 24);
-    assert.equal(summary.monthsElapsed, 12);
-    assert.equal(summary.monthlyAverage, 2);
+    assert.equal(summary.totalYtd, 0);
+    assert.equal(summary.monthsElapsed, 0);
+    assert.equal(summary.closedMonthsCount, 0);
+    assert.equal(summary.closedTotalYtd, 0);
+    assert.equal(summary.monthlyAverage, 0);
+    assert.equal(summary.hasFullWindow, false);
     assert.equal(summary.hasDateBreakdown, false);
     assert.equal(summary.monthlyBreakdown.length, 0);
+    assert.equal(summary.sourceBreakdown.length, 0);
+    assert.equal(summary.currentMonthProjection, null);
   });
 
   it("handles empty dataset without division by zero", () => {
@@ -553,6 +564,24 @@ describe("computeYtdSummaryFromCsv", () => {
     const second = computeYtdSummaryFromCsv(fullCsv, jan27, first.closedSnapshot);
     assert.equal(second.summary.totalYtd, 3);
     assert.equal(second.summary.windowStartKey, "2026-02");
+  });
+
+  it("returns insufficient-data state when CSV lacks creation date column", () => {
+    const csv =
+      "ID,Origen\n" +
+      Array.from({ length: 24 }, (_, i) => `${i + 1},Web`).join("\n");
+
+    const res = computeYtdSummaryFromCsv(csv, new Date(2026, 11, 28), null);
+    assert.equal(res.closedSnapshot, null);
+    assert.equal(res.summary.hasDateBreakdown, false);
+    assert.equal(res.summary.hasFullWindow, false);
+    assert.equal(res.summary.monthsElapsed, 0);
+    assert.equal(res.summary.closedMonthsCount, 0);
+    assert.equal(res.summary.totalYtd, 0);
+    assert.equal(res.summary.monthlyAverage, 0);
+    assert.deepEqual(res.summary.monthlyBreakdown, []);
+    assert.deepEqual(res.summary.sourceBreakdown, []);
+    assert.equal(res.summary.currentMonthProjection, null);
   });
 });
 
