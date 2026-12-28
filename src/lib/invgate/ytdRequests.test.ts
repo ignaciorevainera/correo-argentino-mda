@@ -11,6 +11,8 @@ import {
   getNextDailyRefreshTimestamp,
   extractExportFingerprint,
   getRollingMonthWindows,
+  getMonthKey,
+  fetchAllViewPages,
   computeYtdSummaryFromCsv,
   computeYtdSummary,
   computeLinearTrend,
@@ -102,7 +104,7 @@ describe("findCreationDateColumnId", () => {
 
 describe("getRollingMonthWindows", () => {
   it("returns 12 months ending in current month across year boundary", () => {
-    const slots = getRollingMonthWindows(new Date(2027, 0, 15), 12); // 15 Ene 2027
+    const slots = getRollingMonthWindows(new Date("2027-01-15T12:00:00-03:00"), 12); // 15 Ene 2027 ART
     assert.equal(slots.length, 12);
     assert.equal(slots[0].key, "2026-02");
     assert.equal(slots[0].label, "Feb 26");
@@ -112,6 +114,34 @@ describe("getRollingMonthWindows", () => {
     assert.equal(slots[11].key, "2027-01");
     assert.equal(slots[11].label, "Ene");
     assert.equal(slots[11].fullLabel, "Ene 2027");
+  });
+
+  it("uses ART (UTC-3) at month/year boundary regardless of server TZ", () => {
+    // 2027-01-01T01:00:00Z es 2026-12-31 22:00 ART
+    const boundary = new Date("2027-01-01T01:00:00Z");
+    assert.equal(getMonthKey(boundary), "2026-12");
+    const slots = getRollingMonthWindows(boundary, 12);
+    assert.equal(slots[0].key, "2026-01");
+    assert.equal(slots[11].key, "2026-12");
+
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+      { id: "source", label: "Origen" },
+    ];
+    const rows = [
+      // Explícito Z: 01:00 UTC del 1/1 = 22:00 ART del 31/12 -> incluido en 2026-12
+      { incident_id: 1, created_at: "2027-01-01T01:00:00Z", source: "Web" },
+      // Local ART sin offset: 23:00 del 31/12 -> incluido en 2026-12
+      { incident_id: 2, created_at: "2026-12-31 23:00:00", source: "Web" },
+      // Explícito Z: 03:10 UTC del 1/1 = 00:10 ART del 1/1 -> fuera de 2026-12
+      { incident_id: 3, created_at: "2027-01-01T03:10:00Z", source: "Web" },
+    ];
+    const summary = computeYtdSummary(rows, metadata, boundary);
+    assert.equal(summary.windowEndKey, "2026-12");
+    assert.equal(summary.windowLabel, "Dic 2026");
+    assert.equal(summary.totalYtd, 2);
+    assert.equal(summary.currentMonthProjection?.dayOfMonth, 31);
   });
 
   it("returns Ene..Dic without year suffix when in December", () => {
@@ -126,7 +156,7 @@ describe("getRollingMonthWindows", () => {
 
 describe("computeYtdSummary (rolling 12 months including current)", () => {
   it("computes full 12-month window across year boundary (Feb 2026 -> Ene 2027) and excludes out-of-window rows", () => {
-    const now = new Date(2027, 0, 15); // 15 Ene 2027
+    const now = new Date("2027-01-15T12:00:00-03:00"); // 15 Ene 2027 ART
     const metadata = [
       { id: "incident_id", label: "ID" },
       { id: "created_at", label: "Fecha de creación" },
@@ -277,6 +307,50 @@ describe("computeYtdSummary (rolling 12 months including current)", () => {
     assert.equal(summary.windowLabel, "Ene 2027");
   });
 
+  it("does not report hasFullWindow when intermediate closed months are missing", () => {
+    const now = new Date("2027-01-15T12:00:00-03:00"); // Feb 2026..Ene 2027
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+    ];
+    const rows = [
+      { incident_id: 1, created_at: "2026-02-10 10:00:00" },
+      { incident_id: 2, created_at: "2026-04-10 10:00:00" },
+      { incident_id: 3, created_at: "2027-01-10 10:00:00" },
+    ];
+
+    const summary = computeYtdSummary(rows, metadata, now);
+    assert.equal(summary.hasFullWindow, false);
+    assert.equal(summary.hasDataBeforeWindow, false);
+    assert.equal(summary.missingClosedMonths.length, 9);
+    assert.ok(summary.missingClosedMonths.includes("Mar 2026"));
+    assert.ok(summary.missingClosedMonths.includes("Dic 2026"));
+  });
+
+  it("preserves an empty leading month when the dataset contains rows strictly before the window", () => {
+    const now = new Date("2026-12-28T12:00:00-03:00"); // Ene 2026..Dic 2026
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+    ];
+    const rows = [
+      { incident_id: 1, created_at: "2025-12-15 10:00:00" }, // anterior a Ene 2026
+      // Ene 2026 vacío genuinamente
+      ...Array.from({ length: 11 }, (_, idx) => ({
+        incident_id: 10 + idx,
+        created_at: `2026-${String(idx + 2).padStart(2, "0")}-10 10:00:00`,
+      })),
+    ];
+
+    const summary = computeYtdSummary(rows, metadata, now);
+    assert.equal(summary.hasDataBeforeWindow, true);
+    assert.equal(summary.windowStartKey, "2026-01");
+    assert.equal(summary.hasFullWindow, false);
+    assert.deepEqual(summary.missingClosedMonths, ["Ene 2026"]);
+    assert.equal(summary.monthsElapsed, 12);
+    assert.equal(summary.closedMonthsCount, 11);
+  });
+
   it("returns zeros without division by zero when dataset is completely outside the 12-month window", () => {
     const now = new Date(2026, 11, 28); // Dic 2026 -> ventana 2026-01..2026-12
     const metadata = [
@@ -352,11 +426,15 @@ describe("computeYtdSummary (rolling 12 months including current)", () => {
     assert.equal(findSourceColumnId(metadata), "source");
     const summary = computeYtdSummary(rows, metadata, now);
     assert.equal(summary.hasSourceBreakdown, true);
-    assert.equal(summary.closedMonthsCount, 2); // Dic 2025 y Ene 2026
+    assert.equal(summary.hasDataBeforeWindow, true); // 2025-02-28 es anterior a 2025-03
+    assert.equal(summary.hasFullWindow, false);
+    assert.equal(summary.closedMonthsCount, 11); // no recorta meses 0 si hay filas previas a la ventana
+    assert.equal(summary.missingClosedMonths.length, 9);
     assert.equal(summary.totalYtd, 5);
     assert.equal(summary.sourceBreakdown[0].source, "Web");
     assert.equal(summary.sourceBreakdown[0].count, 3);
-    assert.equal(summary.sourceBreakdown[0].monthlyAverage, 2); // Math.round(3 / 2)
+    assert.equal(summary.sourceBreakdown[0].closedCount, 3);
+    assert.equal(summary.sourceBreakdown[0].monthlyAverage, 0); // Math.round(3 / 11)
     assert.equal(summary.sourceBreakdown[0].sharePercent, 60);
   });
 });
@@ -616,6 +694,81 @@ describe("computeYtdSummaryFromCsv", () => {
     assert.deepEqual(res.summary.sourceBreakdown, []);
     assert.equal(res.summary.currentMonthProjection, null);
   });
+
+  it("rebuilds snapshot when Origen column availability changes within the same month", () => {
+    const dec26 = new Date("2026-12-28T12:00:00-03:00");
+    const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
+    const csvWithoutOrigin =
+      "ID,Fecha de creación\n" +
+      months.map((m, i) => `${i + 1},"10/${m}/2026, 10:00"`).join("\n");
+    const csvWithOrigin =
+      "ID,Origen,Fecha de creación\n" +
+      months.map((m, i) => `${i + 1},Web,"10/${m}/2026, 10:00"`).join("\n");
+
+    const first = computeYtdSummaryFromCsv(csvWithoutOrigin, dec26, null);
+    assert.equal(first.closedSnapshot?.hasSourceCol, false);
+    assert.equal(first.summary.totalYtd, 12);
+    assert.deepEqual(first.summary.sourceBreakdown, []);
+
+    // Se agrega columna Origen en el mismo mes -> no debe reutilizar el snapshot sin Origen
+    const second = computeYtdSummaryFromCsv(csvWithOrigin, dec26, first.closedSnapshot);
+    assert.equal(second.closedSnapshot?.hasSourceCol, true);
+    assert.equal(second.summary.totalYtd, 12);
+    assert.equal(second.summary.sourceBreakdown.length, 1);
+    assert.equal(second.summary.sourceBreakdown[0].source, "Web");
+    assert.equal(second.summary.sourceBreakdown[0].count, 12);
+    assert.equal(second.summary.channelTrend6m.months.length, 6);
+
+    // Se quita columna Origen en el mismo mes -> no debe arrastrar conteos viejos
+    const third = computeYtdSummaryFromCsv(csvWithoutOrigin, dec26, second.closedSnapshot);
+    assert.equal(third.closedSnapshot?.hasSourceCol, false);
+    assert.deepEqual(third.summary.sourceBreakdown, []);
+    assert.equal(third.summary.channelTrend6m.months.length, 0);
+  });
+});
+
+describe("fetchAllViewPages pagination guard", () => {
+  it("succeeds when page 50 terminates with null next_page_key", async () => {
+    let calls = 0;
+    const res = await fetchAllViewPages(96, 1000, async () => {
+      calls += 1;
+      return {
+        ok: true,
+        data: {
+          status: "OK",
+          metadata: calls === 1 ? [{ id: "incident_id", label: "ID" }] : undefined,
+          data: [{ id: calls }],
+          next_page_key: calls < 50 ? `p-${calls + 1}` : null,
+        },
+      };
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(calls, 50);
+      assert.equal(res.rows.length, 50);
+    }
+  });
+
+  it("fails explicitly when MAX_PAGES is reached with next_page_key still pending", async () => {
+    let calls = 0;
+    const res = await fetchAllViewPages(96, 1000, async () => {
+      calls += 1;
+      return {
+        ok: true,
+        data: {
+          status: "OK",
+          data: [{ id: calls }],
+          next_page_key: `p-${calls + 1}`,
+        },
+      };
+    });
+    assert.equal(res.ok, false);
+    if (!res.ok) {
+      assert.equal(calls, 50);
+      assert.match(res.error, /50/);
+      assert.match(res.error, /incomplet/i);
+    }
+  });
 });
 
 describe("channelTrend6m", () => {
@@ -817,7 +970,7 @@ describe("channelTrend6m", () => {
     };
     assert.equal(isValidPersistedReport(valid, "2026-12"), true);
     assert.equal(isValidPersistedReport(valid, "2027-01"), false);
-    assert.equal(isValidPersistedReport({ ...valid, schemaVersion: 4 }, "2026-12"), false);
+    assert.equal(isValidPersistedReport({ ...valid, schemaVersion: 5 }, "2026-12"), false);
     assert.equal(
       isValidPersistedReport(
         {

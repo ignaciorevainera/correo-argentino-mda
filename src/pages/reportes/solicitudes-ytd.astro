@@ -238,6 +238,17 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
                     <span class="font-mono">OR</span>{" "}
                     <span class="font-semibold">Este año</span>.
                   </>
+                ) : summary.missingClosedMonths.length > 0 ? (
+                  <>
+                    No se registran solicitudes en {summary.missingClosedMonths.length}{" "}
+                    {summary.missingClosedMonths.length === 1 ? "mes cerrado" : "meses cerrados"}{" "}
+                    ({summary.missingClosedMonths.join(", ")}). El export actual no permite
+                    distinguir si fueron meses sin tickets o faltantes en el filtro; verificá que
+                    InvGate exporte{" "}
+                    <span class="font-semibold">El año pasado</span>{" "}
+                    <span class="font-mono">OR</span>{" "}
+                    <span class="font-semibold">Este año</span>.
+                  </>
                 ) : (
                   <>
                     El export actual cubre {summary.monthsElapsed}{" "}
@@ -590,9 +601,7 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
     windowEndKey: summary.windowEndKey,
     monthlyAverage: summary.monthlyAverage,
     totalYtd: summary.totalYtd,
-    closedTotalYtd: summary.closedTotalYtd,
     monthsElapsed: summary.monthsElapsed,
-    closedMonthsCount: summary.closedMonthsCount,
     avgPeriodLabel,
     monthlyBreakdown: summary.monthlyBreakdown,
     mainSources,
@@ -705,7 +714,9 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
             </table>
 
             <h3 style="margin:16px 0 8px 0;font-size:15px;">Distribución por Origen de Solicitud</h3>
-            ${chartImgHtml}
+            ${
+              mainSources.length > 0
+                ? `${chartImgHtml}
             <table style="border-collapse:collapse;">
               <thead>
                 <tr>
@@ -716,7 +727,9 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
                 </tr>
               </thead>
               <tbody>${sourceRowsHtml}</tbody>
-            </table>
+            </table>`
+                : `<p style="margin:0 0 12px 0;font-size:13px;color:#4b5563;">Desglose por origen no disponible en el export actual.</p>`
+            }
             ${trendSectionHtml}
           </div>
         `.trim();
@@ -879,16 +892,9 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
         .join("");
 
       const mainTotal = mainSources.reduce((acc, s) => acc + s.count, 0);
-      const closedAvg =
-        closedMonthsCount > 0
-          ? Math.round(closedTotalYtd / closedMonthsCount)
-          : monthlyAverage;
       const lastMonthFullLabel =
         monthlyBreakdown[monthlyBreakdown.length - 1]?.fullLabel ?? "Actual";
       const periodText = windowLabel || "Últimos 12 meses";
-      const mainAvgDivisor = Math.max(1, closedMonthsCount || monthsElapsed || 1);
-      const mainAvgBase = closedMonthsCount > 0 ? closedTotalYtd : mainTotal;
-      const mainMonthlyAvg = Math.round(mainAvgBase / mainAvgDivisor);
 
       const sourceRowsHtml = mainSources
         .map(
@@ -990,7 +996,9 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
       </td>
       <td style="width:55%;padding-left:8pt;vertical-align:top;">
         <h2 style="margin-top:0;">Sección 2 — Distribución por Origen</h2>
-        ${chartImgHtml}
+        ${
+          mainSources.length > 0
+            ? `${chartImgHtml}
         <table class="editorial">
           <thead>
             <tr>
@@ -1005,17 +1013,19 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
             <tr class="total">
               <td>Total</td>
               <td class="num">${fmtInt(mainTotal)}</td>
-              <td class="num">${fmtInt(mainMonthlyAvg)}</td>
+              <td class="num">${fmtInt(monthlyAverage)}</td>
               <td class="num">100,0%</td>
             </tr>
           </tbody>
-        </table>
+        </table>`
+            : `<p style="color:#4B5563;font-size:8.5pt;margin:6pt 0;">Desglose por origen no disponible en el export actual.</p>`
+        }
       </td>
     </tr>
   </table>
 
   <div class="footnote">
-    <div>* ${lastMonthFullLabel} corresponde a un corte parcial al ${fechaEmision} (promedio sobre ${avgPeriodLabel}: ${fmtInt(closedAvg)} solicitudes/mes).</div>
+    <div>* ${lastMonthFullLabel} corresponde a un corte parcial al ${fechaEmision} (promedio sobre ${avgPeriodLabel}: ${fmtInt(monthlyAverage)} solicitudes/mes).</div>
     <div>"Otros canales" agrupa los canales secundarios (API, En persona y MS Teams).</div>
     <div style="margin-top:4pt;"><strong>Elaborado por:</strong> Mesa de Ayuda — Darío Altamirano, Ignacio Revainera, Franco González</div>
   </div>
