@@ -114,6 +114,44 @@ check(
     "AUTSUC COLEGIO (C4932)  1-Equipamiento #88671 2026-10-21",
   ) === "1-Equipamiento",
 );
+check(
+  "código en minúscula (b0585) se parsea y normaliza",
+  JSON.stringify(parseAutomationBranchTitle("AUTSUC pigué (b0585)")) ===
+    JSON.stringify({
+      branchCode: "B0585",
+      branchName: "Pigué",
+      displayName: "Automatización Sucursal B0585 Pigué",
+    }),
+);
+check(
+  "código en minúscula (u0118) se parsea y normaliza",
+  JSON.stringify(parseAutomationBranchTitle("AUTSUC lago puelo (u0118)")) ===
+    JSON.stringify({
+      branchCode: "U0118",
+      branchName: "Lago Puelo",
+      displayName: "Automatización Sucursal U0118 Lago Puelo",
+    }),
+);
+check(
+  "prefijo i minúscula no es código de sucursal",
+  parseAutomationBranchTitle("AUTSUC Otro (i1234)").branchCode === null,
+);
+check(
+  "prefijo o minúscula no es código de sucursal",
+  parseAutomationBranchTitle("AUTSUC Otro (o1234)").branchCode === null,
+);
+check(
+  "strip prefijo AUTSUC con código en minúscula",
+  stripAutomationEmbeddedRefs(
+    "AUTSUC pigué (b0585)  1-Equipamiento #88671 2026-10-21",
+  ) === "1-Equipamiento",
+);
+check(
+  "sucursal con código en minúscula y nombre tras guion",
+  parseAutomationBranchTitle(
+    "Automatización de sucursal b0168 - Libertad",
+  ).displayName === "Automatización Sucursal B0168 Libertad",
+);
 
 if (failures.length > 0) {
   console.error(failures.join("\n"));

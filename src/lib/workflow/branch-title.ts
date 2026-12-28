@@ -69,8 +69,8 @@ export function parseStepLabel(cleanedTitle: string): string {
  * de los dígitos.
  */
 const BRANCH_CODE_SRC = "[A-HJ-NP-Z]\\d+";
-/** Código entre paréntesis: "(B0035)" / "(C4932)". */
-const BRANCH_CODE_PAREN_RE = new RegExp(`\\((${BRANCH_CODE_SRC})\\)`);
+/** Código entre paréntesis: "(B0035)" / "(C4932)" / "(b0585)" (case-insensitive). */
+const BRANCH_CODE_PAREN_RE = new RegExp(`\\((${BRANCH_CODE_SRC})\\)`, "i");
 /** Código sin paréntesis tras "sucursal": "sucursal B0091". */
 const BRANCH_CODE_SUCURSAL_RE = new RegExp(
   `\\bsucursal\\s+(${BRANCH_CODE_SRC})\\b`,
@@ -84,6 +84,7 @@ const AUTSUC_BRANCH_PREFIX_RE = new RegExp(
 /** "AUTSUC <nombre> (<código>)" → grupo 1 = nombre, grupo 2 = código. */
 const AUTSUC_NAME_RE = new RegExp(
   `^AUTSUC\\s+(.+?)\\s*\\((${BRANCH_CODE_SRC})\\)`,
+  "i",
 );
 /** Referencia embebida al ticket padre: "#84909" o "#(84909)". */
 const EMBEDDED_PARENT_REF_RE = /#\(?\d+\)?/g;
@@ -218,10 +219,12 @@ export function parseAutomationBranchTitle(
   // ("... AGE GIROS (B1618) Fariña Antonio 188 ...").
   // Producción pre-AUTSUC: código sin paréntesis después de "sucursal"
   // ("Automatización de sucursal B0091").
-  const branchCode =
+  const rawCode =
     BRANCH_CODE_PAREN_RE.exec(cleanedTitle)?.[1] ??
     BRANCH_CODE_SUCURSAL_RE.exec(cleanedTitle)?.[1] ??
     null;
+  // Normaliza el código a mayúsculas para el display ("(b0585)" → "B0585").
+  const branchCode = rawCode ? rawCode.toUpperCase() : null;
 
   let branchName: string | null = null;
   const lastSeparatorIndex = cleanedTitle.lastIndexOf("\u00bb");
@@ -247,12 +250,15 @@ export function parseAutomationBranchTitle(
 
   if (branchName === null && branchCode !== null) {
     // "Automatización de sucursal B0168 - Libertad" → nombre tras el guion
-    // posterior al código.
-    const codeIndex = cleanedTitle.indexOf(branchCode);
-    const afterCode = cleanedTitle.slice(codeIndex + branchCode.length);
-    const dashMatch = /^\s*-\s+(\S.*)$/.exec(afterCode);
-    if (dashMatch) {
-      branchName = toTitleCase(dashMatch[1].trim());
+    // posterior al código. Usamos el código crudo (tal cual aparece en el
+    // título) para localizarlo aunque venga en minúsculas.
+    const codeIndex = rawCode ? cleanedTitle.indexOf(rawCode) : -1;
+    if (codeIndex !== -1) {
+      const afterCode = cleanedTitle.slice(codeIndex + rawCode!.length);
+      const dashMatch = /^\s*-\s+(\S.*)$/.exec(afterCode);
+      if (dashMatch) {
+        branchName = toTitleCase(dashMatch[1].trim());
+      }
     }
   }
 
