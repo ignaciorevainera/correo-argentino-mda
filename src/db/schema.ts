@@ -1333,6 +1333,14 @@ export const automationParents = sqliteTable(
     progressPercent: integer("progress_percent"),
     progressCompleted: integer("progress_completed"),
     progressTotal: integer("progress_total"),
+    /**
+     * Etapa actual del workflow (oportunista: detalle + backfill de activos).
+     * Null = etapa todavía no computada (o caso finalizado sin etapa).
+     */
+    currentStageId: integer("current_stage_id"),
+    currentStageName: text("current_stage_name"),
+    /** Epoch del último cómputo de la etapa (para re-calcular si el caso se movió). */
+    currentStageAt: integer("current_stage_at"),
     /** Mesa asignada del padre en InvGate (id y nombre del helpdesk/nivel). */
     assignedGroupId: integer("assigned_group_id"),
     assignedGroupName: text("assigned_group_name"),

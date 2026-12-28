@@ -81,6 +81,9 @@ export interface AutomationSummary {
   assignedGroupName?: string | null;
   /** Progreso persistido; sólo lo tienen los casos abiertos/resueltos. */
   progressPercent?: number | null;
+  /** Etapa actual persistida; null/ausente si todavía no se computó. */
+  currentStageId?: number | null;
+  currentStageName?: string | null;
   /** Cierre local en el portal (manual o auto); ausente si no fue cerrado acá. */
   localClosure?: AutomationClosure | null;
 }
@@ -485,6 +488,16 @@ function runDiscoveryPipeline(): Promise<AutomationDiscoveryResult> {
           { ...snapshot, cachedAt: now },
           DISCOVERY_STALE_MAX_MS,
         );
+        // Backfill en background (import dinámico para evitar el ciclo
+        // discovery → resolver → discovery): no bloquea el scan ni la respuesta.
+        void import("./stage-backfill")
+          .then(({ backfillAutomationStages }) => backfillAutomationStages())
+          .catch((error) => {
+            console.error(
+              "[automatizaciones] backfill de etapas falló:",
+              error,
+            );
+          });
       }
 
       return result;

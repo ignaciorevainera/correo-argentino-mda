@@ -7,7 +7,7 @@
  *   sin gates ni Go / No Go.
  *
  * Es un sync idempotente por etapa:
- * - upsert de etapas (nombre normalizado) con `scope`/`description`/`position`;
+ * - upsert de etapas (scope + nombre normalizado) con `scope`/`description`/`position`;
  * - upsert de tickets por `matchLabel` (incluye `aliases`/`blocking`/`position`);
  * - prune de los tickets de cada etapa que ya no están en el seed (así los
  *   movimientos entre etapas y las bajas convergen);
@@ -184,7 +184,7 @@ const SEED: SeedStage[] = [
     ],
   },
   {
-    name: "Etapa 4 — Implementación",
+    name: "Etapa 3 — Implementación",
     scope: "workflow",
     description:
       "Altas de usuarios y actualización de sistemas centrales (la instalación en sitio ya se cubre en la etapa 1).",
@@ -235,7 +235,7 @@ const SEED: SeedStage[] = [
     ],
   },
   {
-    name: "Acciones finales y cierre de la automatización",
+    name: "Etapa 4 — Acciones finales y cierre",
     scope: "workflow",
     description:
       "Validación final de terminales y aplicativos, actualización de ubicación y cierre del workflow.",
@@ -258,7 +258,7 @@ const SEED: SeedStage[] = [
 
   // ──────────────────────── LEGACY (manuales previos) ────────────────────────
   {
-    name: "Etapa 1 — Lanzamiento y configuración",
+    name: "Etapa 1 — Lanzamiento y habilitación",
     scope: "legacy",
     description:
       "Lanzamiento, relevamiento y configuración del server, red y servicios. Sin Go / No Go.",
@@ -304,7 +304,7 @@ const SEED: SeedStage[] = [
     ],
   },
   {
-    name: "Etapa 2 — Implementación",
+    name: "Etapa 3 — Implementación",
     scope: "legacy",
     description:
       "Instalaciones, altas de usuarios y actualización de sistemas centrales.",
@@ -345,7 +345,7 @@ const SEED: SeedStage[] = [
     ],
   },
   {
-    name: "Etapa 3 — Revisión final y cierre",
+    name: "Etapa 4 — Acciones finales y cierre",
     scope: "legacy",
     description:
       "Revisión de estado general de terminales y aplicativos y cierre del caso.",
@@ -360,6 +360,14 @@ const SEED: SeedStage[] = [
   },
 ];
 
+/**
+ * Clave del seed y del upsert: scope + nombre normalizado. Los nombres pueden
+ * repetirse entre scopes (p. ej. workflow y legacy comparten "Etapa 1 — …").
+ */
+function stageKey(scope: string, name: string): string {
+  return `${scope}\u0000${normalizeLabel(name)}`;
+}
+
 async function seedWorkflowStages() {
   const existingStages = await db
     .select()
@@ -371,7 +379,7 @@ async function seedWorkflowStages() {
     .orderBy(asc(workflowStageTickets.stageId), asc(workflowStageTickets.position));
 
   const stageByName = new Map(
-    existingStages.map((stage) => [normalizeLabel(stage.name), stage]),
+    existingStages.map((stage) => [stageKey(stage.scope, stage.name), stage]),
   );
   const ticketsByStage = new Map<number, Map<string, StageTicketRow>>();
   for (const ticket of existingTickets) {
@@ -387,7 +395,9 @@ async function seedWorkflowStages() {
   const stageIdBySeedName = new Map<string, number>();
 
   for (const stageSeed of SEED) {
-    const existing = stageByName.get(normalizeLabel(stageSeed.name));
+    const existing = stageByName.get(
+      stageKey(stageSeed.scope, stageSeed.name),
+    );
     let stageId: number;
     const nextPosition = (scopePosition.get(stageSeed.scope) ?? 0) + 1;
     scopePosition.set(stageSeed.scope, nextPosition);
@@ -418,7 +428,7 @@ async function seedWorkflowStages() {
       console.log(`Etapa creada: "${stageSeed.name}" (#${stageId})`);
     }
 
-    stageIdBySeedName.set(stageSeed.name, stageId);
+    stageIdBySeedName.set(stageKey(stageSeed.scope, stageSeed.name), stageId);
     const bucket =
       ticketsByStage.get(stageId) ?? new Map<string, StageTicketRow>();
 
@@ -496,7 +506,9 @@ async function seedWorkflowStages() {
   // Pruning: las etapas que ya no están en el SEED se eliminan (el seed es la
   // fuente de verdad del template; la cascada borra sus tickets). Cubre quitar
   // etapas y renombrarlas (la vieja cae, la nueva se crea arriba).
-  const seedStageKeys = new Set(SEED.map((stage) => normalizeLabel(stage.name)));
+  const seedStageKeys = new Set(
+    SEED.map((stage) => stageKey(stage.scope, stage.name)),
+  );
   for (const [key, existing] of stageByName) {
     if (!seedStageKeys.has(key)) {
       await db
@@ -523,7 +535,9 @@ async function seedWorkflowStages() {
     );
 
   for (const stageSeed of SEED) {
-    const stageId = stageIdBySeedName.get(stageSeed.name);
+    const stageId = stageIdBySeedName.get(
+      stageKey(stageSeed.scope, stageSeed.name),
+    );
     if (stageId === undefined) {
       continue;
     }

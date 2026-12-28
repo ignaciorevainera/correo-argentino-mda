@@ -109,9 +109,10 @@ test.describe("Etapas del workflow (admin CRUD)", () => {
     await expect(page.locator("main h1").first()).toContainText(
       "Etapas del Workflow",
     );
+    // El nombre se comparte con legacy tras unificar: desambiguar por scope.
     await expect(
       page.locator("[data-table-row]", {
-        hasText: "Etapa 1 — Lanzamiento y habilitación",
+        hasText: /Etapa 1 — Lanzamiento y habilitación\s+workflow/,
       }),
     ).toBeVisible();
     await expect(

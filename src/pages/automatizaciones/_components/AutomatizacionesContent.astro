@@ -23,6 +23,7 @@ import {
   getAutomationParentsDataAsOf,
   listAutomationParentsPage,
   listAutomationRegions,
+  listAutomationStages,
   listRecentAutomationParents,
   parseAutomationParentsQuery,
 } from "@lib/workflow/parent-history";
@@ -47,6 +48,7 @@ const requestedPage = parsedQuery.page ?? 1;
 const q = parsedQuery.q ?? "";
 const status: AutomationParentStatusFilter = parsedQuery.status ?? "all";
 const region = parsedQuery.region ?? "";
+const etapa = parsedQuery.etapa ?? null;
 const age: AutomationParentAge | "" = parsedQuery.age ?? "";
 const order: AutomationParentOrder = parsedQuery.order ?? "recent";
 const fromDate = (searchParams.get("from") ?? "").trim();
@@ -58,6 +60,7 @@ const hasListFilters =
   q.length > 0 ||
   status !== "all" ||
   region !== "" ||
+  etapa !== null ||
   age !== "" ||
   fromDate !== "" ||
   toDate !== "";
@@ -93,6 +96,7 @@ const pageResult = canQuery
       q,
       status,
       region: region || undefined,
+      etapa: etapa ?? undefined,
       age: age || undefined,
       from: parsedQuery.from,
       to: parsedQuery.to,
@@ -101,6 +105,7 @@ const pageResult = canQuery
   : { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 };
 
 const regions = canQuery ? listAutomationRegions() : [];
+const stages = canQuery ? listAutomationStages() : [];
 const dataAsOf = canQuery ? getAutomationParentsDataAsOf() : null;
 
 let recentParents = canQuery ? listRecentAutomationParents(4) : [];
@@ -168,6 +173,7 @@ function buildFilterParams(overrides: {
   q?: string | null;
   status?: AutomationParentStatusFilter | null;
   region?: string | null;
+  etapa?: number | null;
   age?: AutomationParentAge | null;
   from?: string | null;
   to?: string | null;
@@ -180,6 +186,8 @@ function buildFilterParams(overrides: {
     overrides.status === undefined ? status : (overrides.status ?? "all");
   const nextRegion =
     overrides.region === undefined ? region : (overrides.region ?? "");
+  const nextEtapa =
+    overrides.etapa === undefined ? etapa : (overrides.etapa ?? null);
   const nextAge = overrides.age === undefined ? age : (overrides.age ?? "");
   const nextFrom =
     overrides.from === undefined ? fromDate : (overrides.from ?? "");
@@ -194,6 +202,7 @@ function buildFilterParams(overrides: {
   if (nextQ) params.set("q", nextQ);
   if (nextStatus !== "all") params.set("status", nextStatus);
   if (nextRegion) params.set("region", nextRegion);
+  if (nextEtapa !== null) params.set("etapa", String(nextEtapa));
   if (nextAge) params.set("age", nextAge);
   if (nextFrom) params.set("from", nextFrom);
   if (nextTo) params.set("to", nextTo);
@@ -221,6 +230,11 @@ const regionOptions = [
   ...regions.map((value) => ({ value, label: value })),
 ];
 
+const stageOptions = [
+  { value: "", label: "Todas" },
+  ...stages.map((stage) => ({ value: String(stage.id), label: stage.name })),
+];
+
 const ageOptions = [
   { value: "", label: "Todas" },
   ...AUTOMATION_PARENT_AGE_BUCKETS.map((value) => ({
@@ -243,10 +257,11 @@ const statusOptions = statusFilters.map((filter) => ({
 const stateLabel =
   statusFilters.find((filter) => filter.key === status)?.label ?? "Todas";
 
-/** Cantidad de filtros activos (estado/región/antigüedad/fechas/orden). */
+/** Cantidad de filtros activos (estado/región/etapa/antigüedad/fechas/orden). */
 const activeFilterCount =
   (status !== "all" ? 1 : 0) +
   (region ? 1 : 0) +
+  (etapa !== null ? 1 : 0) +
   (age ? 1 : 0) +
   (fromDate ? 1 : 0) +
   (toDate ? 1 : 0) +
@@ -533,16 +548,19 @@ const activeFilterCount =
               status={status}
               statusOptions={statusOptions}
               region={region}
+              etapa={etapa !== null ? String(etapa) : ""}
               age={age}
               order={order}
               fromDate={fromDate}
               toDate={toDate}
               regionOptions={regionOptions}
+              stageOptions={stageOptions}
               ageOptions={ageOptions}
               orderOptions={orderOptions}
               clearHref={buildListHref({
                 status: null,
                 region: null,
+                etapa: null,
                 age: null,
                 from: null,
                 to: null,
