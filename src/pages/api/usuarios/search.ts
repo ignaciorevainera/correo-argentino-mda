@@ -4,6 +4,7 @@ import { employees, offices, employeeOffices } from "@db/schema";
 import { or, and, eq, sql, getTableColumns, inArray } from "drizzle-orm";
 import { jsonResponse, jsonError } from "@lib/apiResponse";
 import { requireSession } from "@lib/rbac-middleware";
+import { rankSearch } from "@lib/clientSearch";
 
 const ACCENT_FOLD: Record<string, string> = {
   a: "[aAáàâäãåæÁÀÂÄÃÅÆ]",
@@ -67,6 +68,13 @@ export const GET: APIRoute = async ({ request, locals }) => {
       .where(whereClause)
       .orderBy(employees.fullname)
       .limit(50);
+
+    // Match más relevante primero (exacto > prefijo > palabra > substring).
+    results.sort((a, b) => {
+      const sa = rankSearch(q, [a.fullname, a.username, a.dni]) ?? -1;
+      const sb = rankSearch(q, [b.fullname, b.username, b.dni]) ?? -1;
+      return sb - sa || a.fullname.localeCompare(b.fullname, "es-AR");
+    });
 
     const usernames = results
       .map((r) => (r.username?.split("@")[0] ?? "").toLowerCase())

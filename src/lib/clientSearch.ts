@@ -188,6 +188,70 @@ export const scoreSearchFields = (
   return best;
 };
 
+/**
+ * Tiers de relevancia (mayor = mejor) para ordenar resultados de búsqueda.
+ * Se evalúan sobre valores normalizados (lowercase + sin diacríticos).
+ */
+const RANK_EXACT = 1000;
+const RANK_PREFIX = 700;
+const RANK_WORD = 500;
+const RANK_SUBSTRING = 300;
+const RANK_SUBSEQUENCE = 100;
+
+const scoreRankValue = (
+  normalizedQuery: string,
+  normalizedValue: string,
+): number | null => {
+  if (normalizedQuery.length === 0) return 0;
+  if (normalizedValue.length === 0) return null;
+  if (normalizedValue === normalizedQuery) return RANK_EXACT;
+  if (normalizedValue.startsWith(normalizedQuery)) return RANK_PREFIX;
+
+  const index = normalizedValue.indexOf(normalizedQuery);
+  if (index >= 0) {
+    const atBoundary = WORD_BOUNDARY_PATTERN.test(
+      normalizedValue[index - 1] ?? "",
+    );
+    return atBoundary ? RANK_WORD : RANK_SUBSTRING;
+  }
+
+  return subsequenceScore(normalizedQuery, normalizedValue) !== null
+    ? RANK_SUBSEQUENCE
+    : null;
+};
+
+export interface RankField {
+  value: string | null | undefined;
+  weight?: number;
+}
+
+/**
+ * Score de relevancia jerárquico (exacto > prefijo > palabra > substring >
+ * subsecuencia) para ordenar resultados por coincidencia. Devuelve `null` si
+ * ningún campo matchea; `0` si la query está vacía.
+ */
+export const rankSearch = (
+  query: SearchValue,
+  fields: ReadonlyArray<SearchValue | RankField>,
+): number | null => {
+  const normalizedQuery = normalizeSearchValue(query).trim();
+  if (normalizedQuery.length === 0) return 0;
+
+  let best: number | null = null;
+  for (const rawField of fields ?? []) {
+    const field: RankField =
+      typeof rawField === "object" && rawField !== null
+        ? rawField
+        : { value: rawField };
+    const normalizedValue = normalizeSearchValue(field.value);
+    const score = scoreRankValue(normalizedQuery, normalizedValue);
+    if (score === null) continue;
+    const weighted = score * (field.weight ?? 1);
+    if (best === null || weighted > best) best = weighted;
+  }
+  return best;
+};
+
 /** Igual que `matchesSearchQuery` pero con tolerancia fuzzy (ver `fuzzyScore`). */
 export const fuzzyMatchesSearchQuery = (
   query: SearchValue,

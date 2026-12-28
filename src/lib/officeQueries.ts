@@ -164,7 +164,7 @@ const officeSortColumns = {
     NULLIF(${offices.ccCtt}, ''),
     NULLIF(${offices.ccTransport}, ''),
     NULLIF(${offices.ccLogistics}, ''),
-    '—'
+    '-'
   )`,
 } as const;
 
@@ -555,7 +555,7 @@ export async function getOffices(params: GetOfficesParams) {
             office.ccCtt,
             office.ccTransport,
             office.ccLogistics,
-          ].find((val) => val && val.trim() !== "") || "—",
+          ].find((val) => val && val.trim() !== "") || "-",
         postalCode: "",
         region: office.province?.region?.name ?? "",
         address: office.address ?? "",

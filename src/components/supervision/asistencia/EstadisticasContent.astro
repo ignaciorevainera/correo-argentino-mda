@@ -459,6 +459,41 @@ const initialData = await getAttendanceData(startDate, endDate);
     "Lic. UI": "rgba(71, 85, 105, 0.65)", // slate-600
   };
 
+  const EVENTUALITY_TONE_CLASS: Record<string, string> = {
+    "Llegada Tarde":
+      "border-amber-500/30 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300",
+    Incumplió: "border-error/30 bg-error/15 text-error hover:bg-error/25",
+    Demorado:
+      "border-orange-500/30 bg-orange-500/10 text-orange-700 hover:bg-orange-500/20 dark:text-orange-300",
+    "Se reporta enfermo":
+      "border-purple-500/30 bg-purple-500/10 text-purple-700 hover:bg-purple-500/20 dark:text-purple-300",
+    "Lic. Medica":
+      "border-violet-500/30 bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 dark:text-violet-300",
+    "Ausencia sin aviso":
+      "border-rose-500/30 bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300",
+    "Lic. Anual":
+      "border-sky-500/30 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300",
+    "Lic. Estudio":
+      "border-teal-500/30 bg-teal-500/10 text-teal-700 hover:bg-teal-500/20 dark:text-teal-300",
+    "Ausente Justificado":
+      "border-indigo-500/30 bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300",
+    "Lic. Gremial":
+      "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-700 hover:bg-fuchsia-500/20 dark:text-fuchsia-300",
+    "Ausente con Permiso":
+      "border-pink-500/30 bg-pink-500/10 text-pink-700 hover:bg-pink-500/20 dark:text-pink-300",
+    Tramite:
+      "border-slate-500/30 bg-slate-500/10 text-slate-700 hover:bg-slate-500/20 dark:text-slate-300",
+    "Lic. UI":
+      "border-slate-600/30 bg-slate-600/10 text-slate-700 hover:bg-slate-600/20 dark:text-slate-300",
+  };
+
+  function getEventualityToneClass(label: string): string {
+    return (
+      EVENTUALITY_TONE_CLASS[label] ??
+      "border-secondary/30 bg-secondary/10 text-secondary hover:bg-secondary/20"
+    );
+  }
+
   const FIXED_EVENTUALITY_ORDER = [
     "Llegada Tarde", // amber-500
     "Se reporta enfermo", // purple-500
@@ -642,18 +677,12 @@ const initialData = await getAttendanceData(startDate, endDate);
     ]);
   }
 
-  function rgbaToRgbStr(rgba: string): string {
-    const m = rgba.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-    if (!m) return "";
-    return `${m[1]}, ${m[2]}, ${m[3]}`;
-  }
-
   function renderGroupedCard(
     nombre: string,
     dateGroups: string[][],
     logs: any[],
     baseUrl: string,
-    sliceColor: string,
+    toneClass: string,
   ) {
     const initials = nombre
       .split(" ")
@@ -663,7 +692,6 @@ const initialData = await getAttendanceData(startDate, endDate);
       .toUpperCase();
     const totalDays = dateGroups.reduce((sum, g) => sum + g.length, 0);
     const allDates = dateGroups.flat().sort();
-    const rgb = rgbaToRgbStr(sliceColor);
 
     const dateToComment: Record<string, string> = {};
     logs.forEach((log) => {
@@ -696,10 +724,7 @@ const initialData = await getAttendanceData(startDate, endDate);
               return `
               <div class="js-portal-tooltip" data-tip="${tipText}">
                 <a href="${baseUrl}supervision/asistencia?date=${date}"
-                   class="relative px-2.5 py-1 rounded-lg text-xs font-bold transition-all duration-150 cursor-pointer block"
-                   style="background:rgba(${rgb},0.12);color:rgba(${rgb},0.95);border:1px solid rgba(${rgb},0.28)"
-                   onmouseover="this.style.background='rgba(${rgb},0.22)';this.style.borderColor='rgba(${rgb},0.5)'"
-                   onmouseout="this.style.background='rgba(${rgb},0.12)';this.style.borderColor='rgba(${rgb},0.28)'">
+                   class="relative px-2.5 py-1 rounded-lg text-xs font-bold transition-all duration-150 cursor-pointer block border ${toneClass}">
                   ${display}
                   ${hasComment ? '<span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border-2 border-base-100 shadow-sm"></span>' : ""}
                 </a>
@@ -803,7 +828,7 @@ const initialData = await getAttendanceData(startDate, endDate);
               dateGroups,
               group.logs,
               finalBase,
-              finalColor!,
+              getEventualityToneClass(label),
             );
           })
           .join("");

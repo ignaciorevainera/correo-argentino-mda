@@ -21,6 +21,9 @@ export interface RateLimitProfile {
   windowMs: number;
 }
 
+export const KB_WRITE_THROTTLE_MESSAGE =
+  "Demasiadas operaciones. Probá en unos minutos.";
+
 export const RATE_LIMITS = {
   login: { limit: 10, windowMs: 60_000 },
   apiRead: { limit: 60, windowMs: 60_000 },

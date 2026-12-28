@@ -41,7 +41,7 @@ export async function getAllOfficesFromDB(): Promise<OfficeDirectoryItem[]> {
         office.ccCtt,
         office.ccTransport,
         office.ccLogistics,
-      ].find((val) => val && val.trim() !== "") || "—",
+      ].find((val) => val && val.trim() !== "") || "-",
     postalCode: "",
     region: office.province?.region?.name ?? "",
     address: office.address ?? "",

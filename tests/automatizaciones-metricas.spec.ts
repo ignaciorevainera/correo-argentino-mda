@@ -51,9 +51,33 @@ test.describe("Métricas de /automatizaciones", () => {
       await expect(page.getByText("Resumen ejecutivo")).toBeVisible();
       await expect(page.getByText("Casos por mes")).toBeVisible();
       await expect(page.getByText("Backlog por antigüedad")).toBeVisible();
+      await expect(page.getByText("WIP por etapa")).toBeVisible();
       await expect(page.getByText("Por mesa")).toHaveCount(0);
       await expect(page.getByText("Cierre por el portal")).toHaveCount(0);
     }
+  });
+
+  test("WIP por etapa enlaza al listado filtrado", async ({
+    context,
+    page,
+  }) => {
+    await setSessionCookie(context, agentUser.signedSessionId);
+    await page.goto("/automatizaciones/metricas");
+
+    const kpi = page.getByText("Total histórico");
+    test.skip((await kpi.count()) === 0, "Sin historial cargado.");
+
+    const stageLink = page.locator('a[href*="etapa="]').first();
+    test.skip(
+      (await stageLink.count()) === 0,
+      "Sin casos activos con etapa computada.",
+    );
+
+    await expect(stageLink).toBeVisible();
+    await stageLink.click();
+    await expect(page).toHaveURL(/\/automatizaciones\?/);
+    expect(page.url()).toContain("etapa=");
+    expect(page.url()).toContain("status=active");
   });
 
   test("renderiza los gráficos (líneas y donuts)", async ({ context, page }) => {

@@ -601,3 +601,51 @@ export function buildStageGroups(
 
   return { groups, stagelessNodes, missingBlockingCount };
 }
+
+export interface CurrentStage {
+  stageId: number;
+  stageName: string;
+  position: number;
+}
+
+/**
+ * Etapa actual de una automatización: la etapa más avanzada (por `position`)
+ * que fue alcanzada. "Alcanzada" = tiene actividad en alguno de sus ítems
+ * bloqueantes tipo ticket (kind `ticket`/`subprocess` con nodos matcheados).
+ * Los ítems no bloqueantes (p. ej. M&F en Etapa 2) no hacen avanzar la etapa;
+ * una etapa sin bloqueantes tipo ticket (p. ej. Acciones finales) se considera
+ * alcanzada si tiene cualquier ticket matcheado.
+ * Si no hay ninguna etapa alcanzada, devuelve la primera (caso recién creado).
+ * `null` cuando no hay template o no hay etapas.
+ */
+export function currentStageOf(
+  stages: StageGrouping | null,
+): CurrentStage | null {
+  if (!stages || stages.groups.length === 0) {
+    return null;
+  }
+  const ordered = [...stages.groups].sort(
+    (a, b) => a.template.position - b.template.position || a.template.id - b.template.id,
+  );
+  const hasNode = (item: StageItemGroup): boolean => item.nodes.length > 0;
+  let reached: StageGroup | null = null;
+  for (const group of ordered) {
+    const ticketItems = group.items.filter((item) =>
+      isTicketLikeKind(item.kind),
+    );
+    const blockingTicketItems = ticketItems.filter((item) => item.blocking);
+    const groupReached =
+      blockingTicketItems.length > 0
+        ? blockingTicketItems.some(hasNode)
+        : ticketItems.some(hasNode);
+    if (groupReached) {
+      reached = group;
+    }
+  }
+  const current = reached ?? ordered[0];
+  return {
+    stageId: current.template.id,
+    stageName: current.template.name,
+    position: current.template.position,
+  };
+}

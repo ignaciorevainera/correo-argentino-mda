@@ -5,6 +5,102 @@ import { displayResults } from "./cardRenderer";
 
 const cleanBase = getCleanBase();
 
+const RECENT_SEARCHES_KEY = "mda:buscador:recientes";
+const MAX_RECENT_SEARCHES = 5;
+
+export function getRecentSearches(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (v): v is string => typeof v === "string" && v.trim().length > 0,
+      )
+      .slice(0, MAX_RECENT_SEARCHES);
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentSearch(query: string): void {
+  const trimmed = query.trim();
+  if (!trimmed) return;
+  const current = getRecentSearches().filter(
+    (q) => q.toLowerCase() !== trimmed.toLowerCase(),
+  );
+  const next = [trimmed, ...current].slice(0, MAX_RECENT_SEARCHES);
+  try {
+    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+  } catch {
+    // localStorage no disponible: ignorar
+  }
+}
+
+export function clearRecentSearches(): void {
+  try {
+    window.localStorage.removeItem(RECENT_SEARCHES_KEY);
+  } catch {
+    // localStorage no disponible: ignorar
+  }
+}
+
+function hideRecentSearches(): void {
+  const container = document.getElementById("recent-searches");
+  if (!container) return;
+  container.classList.add("hidden");
+  container.classList.remove("flex");
+}
+
+function renderRecentSearches(): void {
+  const container = document.getElementById("recent-searches");
+  if (!container) return;
+
+  const input = document.getElementById(
+    "search-input",
+  ) as HTMLInputElement | null;
+  const inputValue = (input?.value || "").trim();
+  const searches = getRecentSearches();
+
+  container.innerHTML = "";
+  if (searches.length === 0 || inputValue.length > 0) {
+    hideRecentSearches();
+    return;
+  }
+
+  const label = document.createElement("span");
+  label.className = "text-xs text-base-content/50";
+  label.textContent = "Recientes:";
+  container.appendChild(label);
+
+  for (const q of searches) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "btn btn-xs";
+    chip.textContent = q;
+    chip.addEventListener("click", () => {
+      if (!input) return;
+      input.value = q;
+      handleSearch();
+    });
+    container.appendChild(chip);
+  }
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.className = "btn btn-xs btn-ghost";
+  clearBtn.textContent = "Limpiar";
+  clearBtn.addEventListener("click", () => {
+    clearRecentSearches();
+    renderRecentSearches();
+  });
+  container.appendChild(clearBtn);
+
+  container.classList.remove("hidden");
+  container.classList.add("flex");
+}
+
 let isLoaded = false;
 let currentUsers: BuscadorUser[] = [];
 let searchTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -61,11 +157,13 @@ export async function handleSearch(): Promise<void> {
     if (statusText) statusText.textContent = "Listo para buscar.";
     const qs = buildQueryString({ q: "" });
     updateBrowserUrl(qs);
+    renderRecentSearches();
     return;
   }
 
   const qs = buildQueryString({ q: query });
   updateBrowserUrl(qs);
+  hideRecentSearches();
 
   if (searchTimeout) {
     clearTimeout(searchTimeout);
@@ -105,6 +203,7 @@ export async function handleSearch(): Promise<void> {
 
       currentUsers = mappedResults;
       displayResults(currentUsers, query);
+      saveRecentSearch(query);
 
       if (resultsTitle?.firstChild) {
         resultsTitle.firstChild.textContent = "Resultados ";
@@ -180,6 +279,7 @@ export function initSearchState(): void {
     if (statusText) statusText.textContent = "Listo para buscar.";
     const qs = buildQueryString({ q: "" });
     updateBrowserUrl(qs);
+    renderRecentSearches();
   });
 
   document.addEventListener("keydown", (e) => {
@@ -202,4 +302,5 @@ export function initSearchState(): void {
   } else if (searchInput) {
     searchInput.focus();
   }
+  renderRecentSearches();
 }

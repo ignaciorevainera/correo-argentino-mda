@@ -31,6 +31,7 @@ import {
   PasswordChangeModal,
 } from "@/components/ui/modals";
 import ToastContainer from "@components/ui/ToastContainer.astro";
+import ConfirmDialog from "@components/ui/ConfirmDialog.astro";
 import AsyncFormScript from "@components/admin/ui/AsyncFormScript.astro";
 import AdminChatbotWidget from "@/components/admin/ai/AdminChatbotWidget";
 
@@ -185,13 +186,34 @@ const globalFontFaceCss = `
       is:inline
       define:vars={{ capSm: COLUMN_CAP_SM, capLg: COLUMN_CAP_LG, defaultColumns: DEFAULT_VIEW_COLUMNS }}
     >
-      const applyTheme = () => {
-        const savedTheme = localStorage.getItem("theme");
-        const theme =
-          savedTheme === "light" || savedTheme === "dark"
-            ? savedTheme
+      const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+
+      const readThemePreference = () => {
+        const saved = localStorage.getItem("theme");
+        if (saved === "light" || saved === "dark" || saved === "system") {
+          return saved;
+        }
+        return "system";
+      };
+
+      const resolveTheme = (preference) =>
+        preference === "light" || preference === "dark"
+          ? preference
+          : themeMedia.matches
+            ? "dark"
             : "light";
+
+      const applyTheme = () => {
+        const preference = readThemePreference();
+        const theme = resolveTheme(preference);
         document.documentElement.setAttribute("data-theme", theme);
+
+        document.querySelectorAll("[data-theme-option]").forEach((option) => {
+          const active =
+            option.getAttribute("data-theme-option") === preference;
+          option.classList.toggle("theme-option-active", active);
+          option.setAttribute("aria-pressed", String(active));
+        });
 
         const root = document.documentElement;
         const mode = localStorage.getItem("enlacesViewMode");
@@ -212,27 +234,36 @@ const globalFontFaceCss = `
         const effective = String(Math.min(pref, cap));
         root.setAttribute("data-view-columns", effective);
         root.style.setProperty("--columns-effective", effective);
-
-        const toggle = document.getElementById("theme-toggle");
-        if (toggle instanceof HTMLInputElement) {
-          toggle.checked = theme === "dark";
-        }
       };
+
       applyTheme();
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", applyTheme, {
+          once: true,
+        });
+      }
       // En view transitions el swap no re-ejecuta este script y el html nuevo
       // llega sin data-theme (daisyUI --prefersdark secuestraria el tema):
-      // se re-aplica el tema guardado inmediatamente despues de cada swap.
+      // se re-aplica el tema resuelto inmediatamente despues de cada swap.
       document.addEventListener("astro:after-swap", applyTheme);
-      // Persistencia + aplicacion del tema: delegacion en document (sobrevive
-      // a los swaps, a diferencia de los listeners por-elemento de theme-change).
-      document.addEventListener("change", (event) => {
-        if (
-          event.target instanceof HTMLInputElement &&
-          event.target.classList.contains("theme-controller")
-        ) {
-          const theme = event.target.checked ? "dark" : "light";
-          localStorage.setItem("theme", theme);
-          document.documentElement.setAttribute("data-theme", theme);
+      // Si el usuario eligio "sistema", seguir el cambio del SO en vivo.
+      themeMedia.addEventListener("change", () => {
+        if (readThemePreference() === "system") applyTheme();
+      });
+      // Seleccion explicita de tema (delegacion: sobrevive a los swaps).
+      document.addEventListener("click", (event) => {
+        const target = event.target;
+        const option =
+          target instanceof Element
+            ? target.closest("[data-theme-option]")
+            : null;
+        if (!option) return;
+        const value = option.getAttribute("data-theme-option");
+        if (value !== "light" && value !== "dark" && value !== "system") return;
+        localStorage.setItem("theme", value);
+        applyTheme();
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
         }
       });
     </script>
@@ -288,7 +319,7 @@ const globalFontFaceCss = `
             id="main-drawer"
             type="checkbox"
             class="drawer-toggle"
-            aria-label="toggle sidebar"
+            aria-label="Alternar barra lateral"
           />
           <DrawerContent
             visibleNavSections={visibleNavSections}
@@ -361,6 +392,7 @@ const globalFontFaceCss = `
     <PasswordChangeModal lastChangedAt={passwordChangedAt} />
   )}
   <ToastContainer />
+  <ConfirmDialog />
   <AsyncFormScript />
   {!bare && effectiveRole === "admin" && (
     <div class="hidden md:block">
@@ -368,5 +400,4 @@ const globalFontFaceCss = `
     </div>
   )}
 
-  <script src="../../scripts/toggle-mode.ts"></script>
 </html>

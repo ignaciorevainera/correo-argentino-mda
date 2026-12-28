@@ -68,8 +68,8 @@ test.describe("Overtime preview modal", () => {
     const modal = page.locator("#overtime-preview-modal");
     await expect(modal).toBeVisible();
 
-    // Modal should have a header with month name and year
-    const header = modal.locator("#preview-month-trigger");
+    // Modal should have a month selector with options
+    const header = modal.locator("#preview-month");
     await expect(header).toBeVisible();
 
     // Modal should have a content container
@@ -77,8 +77,8 @@ test.describe("Overtime preview modal", () => {
     await expect(content).toBeVisible();
 
     // Modal should have prev/next month buttons
-    await expect(modal.locator("#preview-prev-month")).toBeVisible();
-    await expect(modal.locator("#preview-next-month")).toBeVisible();
+    await expect(modal.locator("#preview-month-prev")).toBeVisible();
+    await expect(modal.locator("#preview-month-next")).toBeVisible();
 
     // Close via close button
     await modal.locator("#preview-close-btn").click();
@@ -102,14 +102,14 @@ test.describe("Overtime preview modal", () => {
     await expect(modal).toBeVisible();
 
     // Navigate to previous month
-    await modal.locator("#preview-prev-month").click();
+    await modal.locator("#preview-month-prev").click();
     await page.waitForTimeout(300);
 
     // Modal should still be visible after navigation
     await expect(modal).toBeVisible();
 
     // Navigate to next month (back to original)
-    await modal.locator("#preview-next-month").click();
+    await modal.locator("#preview-month-next").click();
     await page.waitForTimeout(300);
     await expect(modal).toBeVisible();
 

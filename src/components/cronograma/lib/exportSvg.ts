@@ -78,7 +78,7 @@ export function buildCronogramaSvg(input: ExportSvgInput): ExportSvgResult {
 
   body.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`);
   body.push(
-    textEl(`Cronograma — ${monthLabel}`, `x="${PAD}" y="${PAD + 26}" font-size="20" font-weight="bold" fill="#111827"`),
+    textEl(`Cronograma: ${monthLabel}`, `x="${PAD}" y="${PAD + 26}" font-size="20" font-weight="bold" fill="#111827"`),
   );
 
   body.push(`<rect x="${PAD}" y="${gridTop}" width="${NAME_W}" height="${HEADER_H}" fill="#f3f4f6" stroke="#e5e7eb"/>`);

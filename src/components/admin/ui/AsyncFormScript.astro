@@ -3,9 +3,12 @@
 ---
 
 <script>
+  import { showConfirmDialog } from "@lib/confirmDialog";
+
   (() => {
     const initAsyncForms = () => {
-      const forms = document.querySelectorAll("form[data-async-form]");
+      const forms =
+        document.querySelectorAll<HTMLFormElement>("form[data-async-form]");
 
       forms.forEach((form) => {
         // Prevent multiple bindings
@@ -15,8 +18,23 @@
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
 
-          const submitButton = form.querySelector(
-            'button[type="submit"]',
+          const submitter = (e as SubmitEvent).submitter as
+            | HTMLElement
+            | null;
+          const confirmMessage =
+            submitter?.getAttribute("data-confirm") ??
+            form.getAttribute("data-confirm");
+          if (
+            confirmMessage &&
+            !(await showConfirmDialog(confirmMessage))
+          ) {
+            return;
+          }
+
+          const submitButton = (
+            submitter instanceof HTMLButtonElement
+              ? submitter
+              : form.querySelector('button[type="submit"]')
           ) as HTMLButtonElement;
           let originalButtonText = "";
 
@@ -30,6 +48,12 @@
 
           try {
             const formData = new FormData(form as HTMLFormElement);
+            if (
+              submitter instanceof HTMLButtonElement ||
+              submitter instanceof HTMLInputElement
+            ) {
+              if (submitter.name) formData.append(submitter.name, submitter.value);
+            }
             const action = form.getAttribute("action") || window.location.href;
 
             const response = await fetch(action, {

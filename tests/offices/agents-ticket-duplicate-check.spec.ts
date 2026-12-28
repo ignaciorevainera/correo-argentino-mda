@@ -269,7 +269,7 @@ test.describe("Chequeo de duplicados al crear ticket por agentes", () => {
     await expect(officeLabel).toBeVisible();
     await expect(officeLabel).toContainText(OFFICE_WITH_DUPLICATE);
     await expect(agentLabel).toBeVisible();
-    await expect(agentLabel).not.toHaveText("—");
+    await expect(agentLabel).not.toHaveText("-");
 
     expect(
       checkRequests,

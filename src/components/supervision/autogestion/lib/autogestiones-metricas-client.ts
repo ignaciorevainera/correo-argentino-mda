@@ -175,7 +175,7 @@ function updateTable(assignments: any[]) {
 
       return `
         <tr class="hover:bg-base-200/40 transition-colors">
-          <td class="font-mono font-bold">${r.ticketNumber || "—"}</td>
+          <td class="font-mono font-bold">${r.ticketNumber || "-"}</td>
           <td class="font-semibold text-base-content">${r.agentName}</td>
           <td class="text-base-content/70">${r.assignedBy}</td>
           <td><span class="badge badge-sm py-2 px-2.5 text-tiny uppercase tracking-wider ${modality.badgeClass}">${modality.label}</span></td>

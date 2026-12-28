@@ -1,5 +1,7 @@
 type SortDirection = "none" | "ascending" | "descending";
 
+let observer: MutationObserver | null = null;
+
 const SORT_DIRECTIONS: SortDirection[] = ["none", "ascending", "descending"];
 
 const getRows = (body: HTMLElement): HTMLElement[] =>
@@ -300,7 +302,12 @@ export const initTableSortObserver = (): void => {
     return;
   }
 
-  const observer = new MutationObserver(() => {
+  if (observer) {
+    bindClientTableSort();
+    return;
+  }
+
+  observer = new MutationObserver(() => {
     bindClientTableSort();
   });
 

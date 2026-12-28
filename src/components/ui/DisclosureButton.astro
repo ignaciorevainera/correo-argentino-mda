@@ -1,0 +1,43 @@
+---
+import { Icon } from "astro-icon/components";
+
+interface Props {
+  openLabel: string;
+  closeLabel: string;
+  icon?: string;
+  iconSize?: number;
+  class?: string;
+  summaryClass?: string;
+  openAttributes?: Record<string, string>;
+  closeAttributes?: Record<string, string>;
+}
+
+const {
+  openLabel,
+  closeLabel,
+  icon,
+  iconSize = 14,
+  class: className,
+  summaryClass,
+  openAttributes,
+  closeAttributes,
+} = Astro.props;
+---
+
+<details class:list={["group/creds", className]}>
+  <summary
+    class:list={[
+      "btn btn-xs w-full list-none justify-start select-none",
+      summaryClass,
+    ]}
+  >
+    {icon && <Icon name={icon} size={iconSize} class="shrink-0" />}
+    <span class="group-open/creds:hidden" {...openAttributes}>
+      {openLabel}
+    </span>
+    <span class="hidden group-open/creds:inline" {...closeAttributes}>
+      {closeLabel}
+    </span>
+  </summary>
+  <slot />
+</details>

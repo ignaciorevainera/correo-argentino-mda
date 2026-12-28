@@ -3,6 +3,7 @@ import { getCleanBase } from "@lib/baseUrl";
 import { Icon } from "astro-icon/components";
 import { Image } from "astro:assets";
 import CopyButton from "@components/ui/CopyButton.astro";
+import DisclosureButton from "@components/ui/DisclosureButton.astro";
 import ActionButton from "@components/ui/ActionButton.astro";
 import type { ImportantLink } from "./types";
 import { iconExists } from "@lib/storage";
@@ -124,19 +125,15 @@ const iconUrl = hasIcon ? `${cleanBase}api/icons/${link.iconPath}` : null;
 
         {
           link.credentials && (
-            <details class="group/creds mt-1.5">
-              <summary class="btn btn-xs w-full list-none justify-start">
-                <Icon name="boxicons:key" size={14} class="shrink-0" />
-                <span class="group-open/creds:hidden" data-creds-open>
-                  Mostrar credenciales
-                </span>
-                <span
-                  class="hidden group-open/creds:inline"
-                  data-creds-close
-                >
-                  Ocultar credenciales
-                </span>
-              </summary>
+            <DisclosureButton
+              openLabel="Mostrar credenciales"
+              closeLabel="Ocultar credenciales"
+              icon="boxicons:key"
+              iconSize={14}
+              class="mt-1.5"
+              openAttributes={{ "data-creds-open": "" }}
+              closeAttributes={{ "data-creds-close": "" }}
+            >
               <div class="bg-base-200 mt-2 space-y-1.5 rounded p-2 text-xs">
                 {link.credentials.username && (
                   <div class="flex items-center justify-between gap-3">
@@ -240,7 +237,7 @@ const iconUrl = hasIcon ? `${cleanBase}api/icons/${link.iconPath}` : null;
                   </div>
                 )}
               </div>
-            </details>
+            </DisclosureButton>
           )
         }
       </div>

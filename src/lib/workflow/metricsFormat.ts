@@ -4,10 +4,10 @@
  */
 
 export function formatDays(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "—";
+  if (value === null || value === undefined) return "-";
   return `${value} ${value === 1 ? "día" : "días"}`;
 }
 
 export function formatPct(value: number | null | undefined): string {
-  return value === null || value === undefined ? "—" : `${value}%`;
+  return value === null || value === undefined ? "-" : `${value}%`;
 }

@@ -81,7 +81,7 @@ const lastSyncedAt = mesaList.reduce<string | null>((acc, m) => {
     {
       mesaList.length > 0 && (
         <span class="text-base-content/60 text-xs">
-          Última sincronización: {lastSyncedAt ?? "—"}
+          Última sincronización: {lastSyncedAt ?? "Sin datos"}
         </span>
       )
     }
@@ -326,6 +326,7 @@ const lastSyncedAt = mesaList.reduce<string | null>((acc, m) => {
 <script>
   import { showToast } from "@lib/toastClient";
   import { getCleanBase } from "@lib/baseUrl";
+  import { showConfirmDialog } from "@lib/confirmDialog";
 
   const root = document.getElementById("permisos-root");
   if (root) {
@@ -375,9 +376,9 @@ const lastSyncedAt = mesaList.reduce<string | null>((acc, m) => {
       .getElementById("mesas-sync")
       ?.addEventListener("click", async () => {
         if (
-          !confirm(
+          !(await showConfirmDialog(
             "¿Sincronizar mesas desde InvGate? Esta operación puede tardar varios segundos.",
-          )
+          ))
         ) {
           return;
         }

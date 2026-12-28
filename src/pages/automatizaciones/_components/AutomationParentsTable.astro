@@ -21,6 +21,9 @@ const { items, emptyMessage } = Astro.props;
     <AutomationEmptyState message={emptyMessage} />
   ) : (
     <section data-table-sort-root aria-label="Automatizaciones">
+      {/* Listado largo: se mantiene el tope de 70vh de TableShell con header
+          sticky; evita que la pagina crezca sin limite y conserva el scroll
+          interno. */}
       <TableShell label="Automatizaciones">
         <table class="table table-sm table-zebra w-full min-w-0 text-left text-xs md:min-w-[1040px]">
           <caption class="sr-only">Automatizaciones</caption>
@@ -77,10 +80,10 @@ const { items, emptyMessage } = Astro.props;
                   </code>
                 </td>
                 <td data-label="Sucursal" class="max-w-[22rem]" title={item.displayName}>
-                  <span class="block truncate">{item.displayName}</span>
+                  <span class="block whitespace-normal break-words sm:truncate">{item.displayName}</span>
                 </td>
                 <td data-label="Región" class="text-base-content/70">
-                  {item.region ?? "—"}
+                  {item.region ?? "-"}
                 </td>
                 <td data-label="Estado">
                   <AutomationLifecycleLabel
@@ -95,10 +98,10 @@ const { items, emptyMessage } = Astro.props;
                 >
                   {typeof item.progressPercent === "number"
                     ? `${item.progressPercent}%`
-                    : "—"}
+                    : "-"}
                 </td>
                 <td data-label="Mesa" class="max-w-[18rem] text-base-content/70">
-                  <span class="block truncate">{item.assignedGroupName ?? "—"}</span>
+                  <span class="block whitespace-normal break-words sm:truncate" title={item.assignedGroupName ?? undefined}>{item.assignedGroupName ?? "-"}</span>
                 </td>
                 <td data-label="Iniciada" class="text-base-content/70 whitespace-nowrap text-xs">
                   {formatEpochDateTime(item.createdAt)}
