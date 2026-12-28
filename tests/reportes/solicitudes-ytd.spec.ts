@@ -62,6 +62,31 @@ test("Solicitudes (12 meses): tendencia por canal (6m cerrados), gráfico, tabla
   const docContent = fs.readFileSync(filePath!, "utf-8");
   expect(docContent).toContain("Tendencia por Canal");
   expect(docContent).toContain("Últimos 12 meses");
+
+  // El Prom./mes de la fila Total en Sección 2 (Word) debe coincidir con el Promedio Mensual del tablero (sin incluir mes parcial)
+  const wordKpiAvgMatch = docContent.match(
+    /Promedio Mensual<br\/>[\s\S]*?<div class="kpi-val">([^<]+)<\/div>/,
+  );
+  expect(wordKpiAvgMatch).not.toBeNull();
+  const wordKpiAvg = wordKpiAvgMatch![1].trim();
+
+  const sec2Match = docContent.match(
+    /Sección 2 — Distribución por Origen[\s\S]*?<tr class="total">([\s\S]*?)<\/tr>/,
+  );
+  expect(sec2Match).not.toBeNull();
+  const sec2TotalCells = [...sec2Match![1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) =>
+    m[1].trim(),
+  );
+  expect(sec2TotalCells.length).toBe(4);
+  expect(sec2TotalCells[2]).toBe(wordKpiAvg);
+
+  // Confirmar también contra el pie de página del Word y el KPI del tablero
+  expect(docContent).toContain(`: ${wordKpiAvg} solicitudes/mes)`);
+  const dashboardAvg = page
+    .locator('[aria-label="Indicadores principales de los últimos 12 meses"]')
+    .getByText(wordKpiAvg, { exact: true })
+    .first();
+  await expect(dashboardAvg).toBeVisible();
 });
 
 test("Dashboard /reportes: widget Solicitudes (12 meses) muestra Meses cerrados", async ({

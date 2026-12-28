@@ -181,10 +181,43 @@ describe("computeYtdSummary (rolling 12 months including current)", () => {
     assert.ok(summary.currentMonthProjection);
     assert.equal(summary.currentMonthProjection.dayOfMonth, 15);
     assert.equal(summary.currentMonthProjection.daysInMonth, 31);
-    assert.equal(
-      summary.currentMonthProjection.projectedCount,
-      Math.round((3 / 15) * 31),
-    );
+    assert.equal(summary.currentMonthProjection.projectedCount, Math.round((3 / 15) * 31));
+  });
+
+  it("keeps closedTotalYtd and source monthlyAverage at 1 when 11 closed months have 1 each and current month has 11", () => {
+    const now = new Date(2027, 0, 15); // 15 Ene 2027
+    const metadata = [
+      { id: "incident_id", label: "ID" },
+      { id: "created_at", label: "Fecha de creación" },
+      { id: "source", label: "Origen" },
+    ];
+    const closedRows = Array.from({ length: 11 }, (_, idx) => {
+      const d = new Date(2026, 1 + idx, 10, 10, 0, 0);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      return {
+        incident_id: idx + 1,
+        created_at: `${y}-${m}-10 10:00:00`,
+        source: "Web",
+      };
+    });
+    const currentRows = Array.from({ length: 11 }, (_, idx) => ({
+      incident_id: 100 + idx,
+      created_at: `2027-01-${String(idx + 1).padStart(2, "0")} 10:00:00`,
+      source: "Web",
+    }));
+
+    const summary = computeYtdSummary([...closedRows, ...currentRows], metadata, now);
+    assert.equal(summary.closedMonthsCount, 11);
+    assert.equal(summary.closedTotalYtd, 11);
+    assert.equal(summary.totalYtd, 22);
+    assert.equal(summary.monthlyAverage, 1);
+
+    const sources = filterMainSources(summary.sourceBreakdown, summary.closedMonthsCount);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].count, 22);
+    assert.equal(sources[0].closedCount, 11);
+    assert.equal(sources[0].monthlyAverage, 1);
   });
 
   it("trims leading empty months before history begins so averages are not diluted", () => {

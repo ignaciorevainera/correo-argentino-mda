@@ -887,6 +887,8 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
         monthlyBreakdown[monthlyBreakdown.length - 1]?.fullLabel ?? "Actual";
       const periodText = windowLabel || "Últimos 12 meses";
       const mainAvgDivisor = Math.max(1, closedMonthsCount || monthsElapsed || 1);
+      const mainAvgBase = closedMonthsCount > 0 ? closedTotalYtd : mainTotal;
+      const mainMonthlyAvg = Math.round(mainAvgBase / mainAvgDivisor);
 
       const sourceRowsHtml = mainSources
         .map(
@@ -1003,7 +1005,7 @@ const formattedFetchedAt = new Date(report.fetchedAt).toLocaleString("es-AR", {
             <tr class="total">
               <td>Total</td>
               <td class="num">${fmtInt(mainTotal)}</td>
-              <td class="num">${fmtInt(Math.round(mainTotal / mainAvgDivisor))}</td>
+              <td class="num">${fmtInt(mainMonthlyAvg)}</td>
               <td class="num">100,0%</td>
             </tr>
           </tbody>
