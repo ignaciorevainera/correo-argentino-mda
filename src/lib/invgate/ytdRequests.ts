@@ -9,9 +9,10 @@ import {
 
 const DETAILS_BY_VIEW_ENDPOINT = "incidents.details.by.view";
 const MAX_PAGES = 50;
-export const YTD_SCHEMA_VERSION = 4;
-const YTD_REPORT_CACHE_KEY = "ytd:requests:v4";
-const YTD_MAJOR_CACHE_KEY = "ytd:major-incidents:v1";
+export const YTD_SCHEMA_VERSION = 6;
+export const ROLLING_WINDOW_MONTHS = 12;
+const YTD_REPORT_CACHE_KEY = "ytd:requests:v6";
+const YTD_MAJOR_CACHE_KEY = "ytd:major-incidents:v2";
 const PERSISTED_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const RETRY_BACKOFF_MS = 30 * 60 * 1000;
 const ART_OFFSET_MS = -3 * 60 * 60 * 1000;
@@ -37,9 +38,20 @@ export interface ViewColumnMeta {
   label: string;
 }
 
-export interface MonthlyBreakdownItem {
+export interface MonthWindowSlot {
+  key: string;
+  year: number;
   month: number;
   label: string;
+  fullLabel: string;
+}
+
+export interface MonthlyBreakdownItem {
+  key: string;
+  year: number;
+  month: number;
+  label: string;
+  fullLabel: string;
   count: number;
   sharePercent: number;
   cumulativeAvg: number;
@@ -93,6 +105,12 @@ export interface ChannelTrend6m {
 
 export interface YtdRequestsSummary {
   year: number;
+  windowStartKey: string;
+  windowEndKey: string;
+  windowLabel: string;
+  hasFullWindow: boolean;
+  hasDataBeforeWindow: boolean;
+  missingClosedMonths: string[];
   monthsElapsed: number;
   closedMonthsCount: number;
   closedTotalYtd: number;
@@ -112,21 +130,33 @@ export interface MajorIncidentItem {
   status: string;
   category: string;
   createdAt: string;
+  key: string;
+  year: number;
   month: number;
 }
 
 export interface MajorIncidentsPeakReport {
   configured: boolean;
   viewId: number | null;
-  totalYear: number;
-  peakMonth: { month: number; label: string; count: number } | null;
+  totalWindow: number;
+  peakMonth: {
+    key: string;
+    year: number;
+    month: number;
+    label: string;
+    fullLabel: string;
+    count: number;
+  } | null;
   peakIncidents: MajorIncidentItem[];
   errorMessage?: string;
 }
 
 export interface SignificantPeakMonth {
+  key: string;
+  year: number;
   month: number;
   label: string;
+  fullLabel: string;
   count: number;
   baselineAvg: number;
   percentAboveAvg: number;
@@ -151,9 +181,11 @@ interface InvgateViewDetailsResponse {
 }
 
 export interface ClosedMonthsSnapshot {
-  year: number;
-  closedThroughMonth: number;
-  countsByMonth: number[];
+  windowEndKey: string;
+  hasFullClosedWindow: boolean;
+  hasSourceCol: boolean;
+  hasDataBeforeWindow: boolean;
+  windowCountsByMonth: Record<string, number>;
   countsBySource: Record<string, number>;
   closedWindowCountsByMonthAndSource: Record<string, Record<string, number>>;
 }
@@ -166,9 +198,77 @@ interface PersistedYtdReport {
   refreshAfterMs: number;
 }
 
+/** Extrae año/mes/día calendario en hora Argentina (UTC-3, sin DST). */
+function getArtDateParts(date: Date): {
+  year: number;
+  month: number;
+  day: number;
+} {
+  const art = new Date(date.getTime() + ART_OFFSET_MS);
+  return {
+    year: art.getUTCFullYear(),
+    month: art.getUTCMonth() + 1,
+    day: art.getUTCDate(),
+  };
+}
+
+export function formatMonthKey(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+export function getMonthKey(date = new Date()): string {
+  const { year, month } = getArtDateParts(date);
+  return formatMonthKey(year, month);
+}
+
+export function getRollingMonthWindows(
+  now = new Date(),
+  count = ROLLING_WINDOW_MONTHS,
+): MonthWindowSlot[] {
+  const { year: currentYear, month: currentMonth } = getArtDateParts(now);
+  const slots: MonthWindowSlot[] = [];
+
+  for (let offset = count - 1; offset >= 0; offset -= 1) {
+    const d = new Date(Date.UTC(currentYear, currentMonth - 1 - offset, 1));
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth() + 1;
+    const key = formatMonthKey(y, m);
+    const shortMonth = MONTH_LABELS[m - 1] ?? `M${m}`;
+    const label = y === currentYear ? shortMonth : `${shortMonth} ${String(y).slice(-2)}`;
+    const fullLabel = `${shortMonth} ${y}`;
+    slots.push({ key, year: y, month: m, label, fullLabel });
+  }
+  return slots;
+}
+
+function getRollingMonthWindowsFromEndKey(
+  windowEndKey: string,
+  count = ROLLING_WINDOW_MONTHS,
+): MonthWindowSlot[] {
+  const match = windowEndKey.match(/^(\d{4})-(\d{2})$/);
+  if (!match) return getRollingMonthWindows(new Date(), count);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return getRollingMonthWindows(new Date(), count);
+  return getRollingMonthWindows(new Date(Date.UTC(year, month - 1, 15, 12, 0, 0)), count);
+}
+
+function formatWindowLabel(
+  first: MonthWindowSlot,
+  last: MonthWindowSlot,
+): string {
+  if (first.key === last.key) return first.fullLabel;
+  if (first.year === last.year) {
+    const firstMonth = MONTH_LABELS[first.month - 1] ?? `M${first.month}`;
+    const lastMonth = MONTH_LABELS[last.month - 1] ?? `M${last.month}`;
+    return `${firstMonth} – ${lastMonth} ${last.year}`;
+  }
+  return `${first.fullLabel} – ${last.fullLabel}`;
+}
+
 export function isValidPersistedReport(
   envelope: PersistedYtdReport | null | undefined,
-  currentYear: number,
+  currentWindowEndKey: string,
 ): envelope is PersistedYtdReport {
   const summary = envelope?.report?.summary;
   return Boolean(
@@ -176,8 +276,11 @@ export function isValidPersistedReport(
       envelope.schemaVersion === YTD_SCHEMA_VERSION &&
       envelope.report?.dataSource === "invgate" &&
       summary &&
-      summary.year === currentYear &&
+      summary.windowEndKey === currentWindowEndKey &&
       typeof summary.closedMonthsCount === "number" &&
+      typeof summary.hasFullWindow === "boolean" &&
+      typeof summary.hasDataBeforeWindow === "boolean" &&
+      Array.isArray(summary.missingClosedMonths) &&
       summary.channelTrend6m &&
       Array.isArray(summary.channelTrend6m.months) &&
       Array.isArray(summary.channelTrend6m.series),
@@ -185,14 +288,13 @@ export function isValidPersistedReport(
 }
 
 interface PersistedMajorIncidents {
-  year: number;
+  windowEndKey: string;
   items: MajorIncidentItem[];
   refreshAfterMs: number;
 }
 
 let cachedEnvelope: PersistedYtdReport | null = null;
 let cachedMajorEnvelope: PersistedMajorIncidents | null = null;
-let inFlightReportRefresh: Promise<PersistedYtdReport | null> | null = null;
 let inFlightMajorRefresh: Promise<PersistedMajorIncidents | null> | null = null;
 
 export function invalidateYtdRequestsCache(): void {
@@ -264,10 +366,10 @@ function translateStatusEs(rawStatus: string): string {
   return STATUS_ES_MAP[key] ?? rawStatus;
 }
 
-/** Parsea filas de /incidents.details.by.view para incidentes masivos del año. */
+/** Parsea filas de /incidents.details.by.view para incidentes masivos dentro de la ventana móvil. */
 export function parseMajorIncidents(
   rows: Record<string, unknown>[],
-  year: number,
+  windowKeys: Set<string>,
 ): MajorIncidentItem[] {
   const items: MajorIncidentItem[] = [];
   for (const row of rows) {
@@ -282,7 +384,11 @@ export function parseMajorIncidents(
     const rawDate =
       cd && typeof cd === "object" ? (cd.formatted ?? cd.value) : cd;
     const parsedDate = parseInvgateDate(rawDate);
-    if (!parsedDate || parsedDate.getFullYear() !== year) continue;
+    if (!parsedDate) continue;
+
+    const { year, month } = getArtDateParts(parsedDate);
+    const key = formatMonthKey(year, month);
+    if (!windowKeys.has(key)) continue;
 
     const req = row.request as
       | { subject?: string; category?: { label?: string } }
@@ -308,22 +414,38 @@ export function parseMajorIncidents(
       status,
       category,
       createdAt: parsedDate.toLocaleDateString("es-AR", {
+        timeZone: "America/Argentina/Buenos_Aires",
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
       }),
-      month: parsedDate.getMonth() + 1,
+      key,
+      year,
+      month,
     });
   }
   return items.sort((a, b) => a.id - b.id);
 }
 
-async function fetchMajorIncidentsFromView(
+type ViewPageGetter = (
+  path: string,
+  timeoutMs: number,
+) => Promise<{ ok: true; data?: InvgateViewDetailsResponse } | { ok: false; message?: string }>;
+
+/** Pagina una vista de InvGate hasta agotar `next_page_key` o falla explícitamente si supera MAX_PAGES. */
+export async function fetchAllViewPages(
   viewId: number,
-  year: number,
-): Promise<{ ok: true; items: MajorIncidentItem[] } | { ok: false; error: string }> {
+  timeoutMs: number,
+  getter: ViewPageGetter = (path, timeout) =>
+    invgateGet<InvgateViewDetailsResponse>(path, timeout),
+): Promise<
+  | { ok: true; rows: Record<string, unknown>[]; metadata: ViewColumnMeta[] }
+  | { ok: false; error: string }
+> {
   const allRows: Record<string, unknown>[] = [];
+  let metadata: ViewColumnMeta[] = [];
   let pageKey: string | null = null;
+  let hasMore = false;
 
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const search = new URLSearchParams({
@@ -333,37 +455,67 @@ async function fetchMajorIncidentsFromView(
     });
     if (pageKey) search.set("page_key", pageKey);
 
-    const result = await invgateGet<InvgateViewDetailsResponse>(
+    const result = await getter(
       `${DETAILS_BY_VIEW_ENDPOINT}?${search.toString()}`,
-      20000,
+      timeoutMs,
     );
     if (!result.ok) {
       return {
         ok: false,
-        error: result.message || "Error consultando vista de incidentes masivos.",
+        error: result.message || "Error consultando la vista de InvGate.",
       };
+    }
+
+    if (page === 0 && Array.isArray(result.data?.metadata)) {
+      metadata = result.data.metadata;
     }
 
     const pageRows = Array.isArray(result.data?.data) ? result.data.data : [];
     allRows.push(...pageRows);
     const nextKey = result.data?.next_page_key;
-    if (!nextKey) break;
+    if (!nextKey) {
+      hasMore = false;
+      break;
+    }
+    hasMore = true;
     pageKey = nextKey;
   }
 
-  return { ok: true, items: parseMajorIncidents(allRows, year) };
+  if (hasMore) {
+    return {
+      ok: false,
+      error: `La vista #${viewId} excedió el límite de ${MAX_PAGES} páginas (datos incompletos). Usá un filtro más acotado o Data Export.`,
+    };
+  }
+
+  return { ok: true, rows: allRows, metadata };
+}
+
+async function fetchMajorIncidentsFromView(
+  viewId: number,
+  windowEndKey: string,
+): Promise<{ ok: true; items: MajorIncidentItem[] } | { ok: false; error: string }> {
+  const res = await fetchAllViewPages(viewId, 20000);
+  if (!res.ok) return res;
+
+  const windowKeys = new Set(
+    getRollingMonthWindowsFromEndKey(windowEndKey, ROLLING_WINDOW_MONTHS).map(
+      (s) => s.key,
+    ),
+  );
+  return { ok: true, items: parseMajorIncidents(res.rows, windowKeys) };
 }
 
 function runMajorRefresh(
   viewId: number,
-  year: number,
+  windowEndKey: string,
   previous: PersistedMajorIncidents | null,
 ): Promise<PersistedMajorIncidents | null> {
   if (inFlightMajorRefresh) return inFlightMajorRefresh;
 
   inFlightMajorRefresh = (async () => {
     try {
-      const res = await fetchMajorIncidentsFromView(viewId, year);
+      const res = await fetchMajorIncidentsFromView(viewId, windowEndKey);
       if (!res.ok) {
         if (previous) {
           const fallback: PersistedMajorIncidents = {
@@ -378,7 +530,7 @@ function runMajorRefresh(
       }
 
       const next: PersistedMajorIncidents = {
-        year,
+        windowEndKey,
         items: res.items,
         refreshAfterMs: getNextDailyRefreshTimestamp(new Date()),
       };
@@ -404,15 +556,23 @@ export async function getMajorIncidentsForPeakMonth(
           cur.count > best.count ? cur : best,
         )
       : null;
+  const peakMeta = peak
+    ? {
+        key: peak.key,
+        year: peak.year,
+        month: peak.month,
+        label: peak.label,
+        fullLabel: peak.fullLabel,
+        count: peak.count,
+      }
+    : null;
 
   if (!viewId) {
     return {
       configured: false,
       viewId: null,
-      totalYear: 0,
-      peakMonth: peak
-        ? { month: peak.month, label: peak.label, count: peak.count }
-        : null,
+      totalWindow: 0,
+      peakMonth: peakMeta,
       peakIncidents: [],
     };
   }
@@ -423,49 +583,44 @@ export async function getMajorIncidentsForPeakMonth(
   }
 
   const nowMs = Date.now();
-  const validForYear =
-    cachedMajorEnvelope && cachedMajorEnvelope.year === summary.year
+  const validForWindow =
+    cachedMajorEnvelope &&
+    cachedMajorEnvelope.windowEndKey === summary.windowEndKey
       ? cachedMajorEnvelope
       : null;
 
-  if (validForYear && nowMs < validForYear.refreshAfterMs) {
+  if (validForWindow && nowMs < validForWindow.refreshAfterMs) {
     return {
       configured: true,
       viewId,
-      totalYear: validForYear.items.length,
-      peakMonth: peak
-        ? { month: peak.month, label: peak.label, count: peak.count }
-        : null,
-      peakIncidents: peak
-        ? validForYear.items.filter((i) => i.month === peak.month)
+      totalWindow: validForWindow.items.length,
+      peakMonth: peakMeta,
+      peakIncidents: peakMeta
+        ? validForWindow.items.filter((i) => i.key === peakMeta.key)
         : [],
     };
   }
 
-  if (validForYear) {
-    void runMajorRefresh(viewId, summary.year, validForYear);
+  if (validForWindow) {
+    void runMajorRefresh(viewId, summary.windowEndKey, validForWindow);
     return {
       configured: true,
       viewId,
-      totalYear: validForYear.items.length,
-      peakMonth: peak
-        ? { month: peak.month, label: peak.label, count: peak.count }
-        : null,
-      peakIncidents: peak
-        ? validForYear.items.filter((i) => i.month === peak.month)
+      totalWindow: validForWindow.items.length,
+      peakMonth: peakMeta,
+      peakIncidents: peakMeta
+        ? validForWindow.items.filter((i) => i.key === peakMeta.key)
         : [],
     };
   }
 
-  const fresh = await runMajorRefresh(viewId, summary.year, null);
+  const fresh = await runMajorRefresh(viewId, summary.windowEndKey, null);
   if (!fresh) {
     return {
       configured: true,
       viewId,
-      totalYear: 0,
-      peakMonth: peak
-        ? { month: peak.month, label: peak.label, count: peak.count }
-        : null,
+      totalWindow: 0,
+      peakMonth: peakMeta,
       peakIncidents: [],
       errorMessage: "Error consultando vista de incidentes masivos.",
     };
@@ -474,12 +629,10 @@ export async function getMajorIncidentsForPeakMonth(
   return {
     configured: true,
     viewId,
-    totalYear: fresh.items.length,
-    peakMonth: peak
-      ? { month: peak.month, label: peak.label, count: peak.count }
-      : null,
-    peakIncidents: peak
-      ? fresh.items.filter((i) => i.month === peak.month)
+    totalWindow: fresh.items.length,
+    peakMonth: peakMeta,
+    peakIncidents: peakMeta
+      ? fresh.items.filter((i) => i.key === peakMeta.key)
       : [],
   };
 }
@@ -507,8 +660,11 @@ export function detectSignificantPeakMonth(
   if (ratio < thresholdRatio) return null;
 
   return {
+    key: maxMonth.key,
+    year: maxMonth.year,
     month: maxMonth.month,
     label: maxMonth.label,
+    fullLabel: maxMonth.fullLabel,
     count: maxMonth.count,
     baselineAvg: Math.round(baselineAvg),
     percentAboveAvg: Number((ratio * 100).toFixed(1)),
@@ -578,21 +734,9 @@ export function getLastClosedMonthWindows(
   now = new Date(),
   count = 6,
 ): Array<{ key: string; year: number; month: number; label: string }> {
-  const currentYear = now.getFullYear();
-  const baseYear = now.getFullYear();
-  const baseMonth = now.getMonth(); // 0-indexed
-  const slots: Array<{ key: string; year: number; month: number; label: string }> = [];
-
-  for (let offset = count; offset >= 1; offset -= 1) {
-    const d = new Date(baseYear, baseMonth - offset, 1);
-    const y = d.getFullYear();
-    const m = d.getMonth() + 1;
-    const key = `${y}-${String(m).padStart(2, "0")}`;
-    const shortMonth = MONTH_LABELS[m - 1] ?? `M${m}`;
-    const label = y === currentYear ? shortMonth : `${shortMonth} ${String(y).slice(-2)}`;
-    slots.push({ key, year: y, month: m, label });
-  }
-  return slots;
+  return getRollingMonthWindows(now, count + 1)
+    .slice(0, -1)
+    .map(({ key, year, month, label }) => ({ key, year, month, label }));
 }
 
 export function normalizeMainChannelLabel(rawSource: string): string {
@@ -664,11 +808,11 @@ export function buildCurrentMonthProjection(
   currentCount: number,
   monthlyAverage: number,
 ): CurrentMonthProjection {
-  const dayOfMonth = Math.max(1, now.getDate());
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const { year, month, day } = getArtDateParts(now);
+  const dayOfMonth = Math.max(1, day);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const projectedCount = Math.round((currentCount / dayOfMonth) * daysInMonth);
-  const month = now.getMonth() + 1;
-  const label = MONTH_LABELS[now.getMonth()] ?? `M${month}`;
+  const label = MONTH_LABELS[month - 1] ?? `M${month}`;
   return {
     month,
     label,
@@ -745,10 +889,183 @@ export function buildChannelTrend6m(
   };
 }
 
+function buildRollingWindowSummary(params: {
+  now: Date;
+  windowSlots: MonthWindowSlot[];
+  countsByMonthMap: Map<string, number>;
+  countsBySource: Map<string, number>;
+  closedCountsBySource: Map<string, number>;
+  closedWindowSlots: Array<{ key: string; year: number; month: number; label: string }>;
+  closedWindowCounts: Record<string, Record<string, number>>;
+  hasSourceCol: boolean;
+  hasDataBeforeWindow: boolean;
+}): {
+  summary: YtdRequestsSummary;
+  hasFullClosedWindow: boolean;
+} {
+  const {
+    now,
+    windowSlots,
+    countsByMonthMap,
+    countsBySource,
+    closedCountsBySource,
+    closedWindowSlots,
+    closedWindowCounts,
+    hasSourceCol,
+    hasDataBeforeWindow,
+  } = params;
+
+  const { year } = getArtDateParts(now);
+  const windowEndKey = windowSlots[windowSlots.length - 1]?.key ?? getMonthKey(now);
+  const slotsWithCounts = windowSlots.map((slot) => ({
+    ...slot,
+    count: countsByMonthMap.get(slot.key) ?? 0,
+  }));
+  const hasFullClosedWindow = windowSlots
+    .slice(0, -1)
+    .every((s) => (countsByMonthMap.get(s.key) ?? 0) > 0);
+
+  const channelTrend6m = hasSourceCol
+    ? buildChannelTrend6m(closedWindowSlots, closedWindowCounts)
+    : EMPTY_CHANNEL_TREND;
+
+  const firstNonEmptyIdx = slotsWithCounts.findIndex((s) => s.count > 0);
+  if (firstNonEmptyIdx === -1) {
+    return {
+      summary: {
+        year,
+        windowStartKey: windowSlots[0]?.key ?? windowEndKey,
+        windowEndKey,
+        windowLabel: "",
+        hasFullWindow: false,
+        hasDataBeforeWindow,
+        missingClosedMonths: [],
+        monthsElapsed: 0,
+        closedMonthsCount: 0,
+        closedTotalYtd: 0,
+        totalYtd: 0,
+        monthlyAverage: 0,
+        currentMonthProjection: null,
+        hasDateBreakdown: true,
+        monthlyBreakdown: [],
+        hasSourceBreakdown: hasSourceCol,
+        sourceBreakdown: [],
+        channelTrend6m,
+      },
+      hasFullClosedWindow: false,
+    };
+  }
+
+  // Si hay filas anteriores al inicio de la ventana, un mes inicial en 0 puede ser genuinamente vacío; no recortar.
+  const startIdx = hasDataBeforeWindow ? 0 : firstNonEmptyIdx;
+  const activeMonths = slotsWithCounts.slice(startIdx);
+  const closedActive = activeMonths.slice(0, -1);
+  const missingClosedMonths = closedActive
+    .filter((m) => m.count === 0)
+    .map((m) => m.fullLabel);
+  const hasFullWindow = startIdx === 0 && hasFullClosedWindow;
+  const closedMonthsCount = closedActive.length;
+  const closedTotalYtd = closedActive.reduce((acc, m) => acc + m.count, 0);
+  const totalYtd = activeMonths.reduce((acc, m) => acc + m.count, 0);
+  const monthsElapsed = activeMonths.length;
+  const avgDivisor = closedMonthsCount > 0 ? closedMonthsCount : Math.max(1, monthsElapsed);
+  const monthlyAverage =
+    closedMonthsCount > 0
+      ? Math.round(closedTotalYtd / closedMonthsCount)
+      : Math.round(totalYtd / Math.max(1, monthsElapsed));
+
+  let runningTotal = 0;
+  const monthlyBreakdown: MonthlyBreakdownItem[] = activeMonths.map((slot, idx) => {
+    runningTotal += slot.count;
+    const isPartial = slot.key === windowEndKey;
+    const sharePercent =
+      totalYtd > 0 ? Number(((slot.count / totalYtd) * 100).toFixed(1)) : 0;
+    const cumulativeAvg = Math.round(runningTotal / (idx + 1));
+    const diffFromAvg = isPartial ? null : Math.round(slot.count - monthlyAverage);
+    return {
+      key: slot.key,
+      year: slot.year,
+      month: slot.month,
+      label: slot.label,
+      fullLabel: slot.fullLabel,
+      count: slot.count,
+      sharePercent,
+      cumulativeAvg,
+      diffFromAvg,
+      isPartial,
+    };
+  });
+
+  const currentMonthProjection = buildCurrentMonthProjection(
+    now,
+    countsByMonthMap.get(windowEndKey) ?? 0,
+    monthlyAverage,
+  );
+
+  return {
+    summary: {
+      year,
+      windowStartKey: activeMonths[0].key,
+      windowEndKey,
+      windowLabel: formatWindowLabel(activeMonths[0], activeMonths[activeMonths.length - 1]),
+      hasFullWindow,
+      hasDataBeforeWindow,
+      missingClosedMonths,
+      monthsElapsed,
+      closedMonthsCount,
+      closedTotalYtd,
+      totalYtd,
+      monthlyAverage,
+      currentMonthProjection,
+      hasDateBreakdown: true,
+      monthlyBreakdown,
+      hasSourceBreakdown: hasSourceCol,
+      sourceBreakdown: hasSourceCol
+        ? buildSourceBreakdown(
+            countsBySource,
+            totalYtd,
+            avgDivisor,
+            closedMonthsCount > 0 ? closedCountsBySource : undefined,
+          )
+        : [],
+      channelTrend6m,
+    },
+    hasFullClosedWindow,
+  };
+}
+
+function buildMissingDateSummary(
+  now: Date,
+  windowSlots: MonthWindowSlot[],
+  windowEndKey: string,
+  hasSourceCol: boolean,
+): YtdRequestsSummary {
+  return {
+    year: getArtDateParts(now).year,
+    windowStartKey: windowSlots[0]?.key ?? windowEndKey,
+    windowEndKey,
+    windowLabel: "",
+    hasFullWindow: false,
+    hasDataBeforeWindow: false,
+    missingClosedMonths: [],
+    monthsElapsed: 0,
+    closedMonthsCount: 0,
+    closedTotalYtd: 0,
+    totalYtd: 0,
+    monthlyAverage: 0,
+    currentMonthProjection: null,
+    hasDateBreakdown: false,
+    monthlyBreakdown: [],
+    hasSourceBreakdown: hasSourceCol,
+    sourceBreakdown: [],
+    channelTrend6m: EMPTY_CHANNEL_TREND,
+  };
+}
+
 /**
- * Parser lineal de CSV sin alocar 97k objetos en memoria.
- * Si `closedSnapshot` corresponde a los meses ya cerrados (`1..mesActual-1`),
- * saltea todas las filas de meses cerrados y solo acumula el mes en curso.
+ * Parser lineal de CSV sin alocar ~115k objetos en memoria.
+ * Si `closedSnapshot` corresponde a la misma ventana (`windowEndKey`) y tiene
+ * todos los meses cerrados completos, saltea sus filas y solo acumula el mes en curso.
  */
 export function computeYtdSummaryFromCsv(
   csvText: string,
@@ -777,16 +1094,27 @@ export function computeYtdSummaryFromCsv(
   const dateColIdx = dateColId ? headers.indexOf(dateColId) : -1;
   const sourceColIdx = sourceColId ? headers.indexOf(sourceColId) : -1;
 
-  const year = now.getFullYear();
-  const monthsElapsed = Math.max(1, now.getMonth() + 1);
-  const closedThrough = monthsElapsed - 1;
+  const windowSlots = getRollingMonthWindows(now, ROLLING_WINDOW_MONTHS);
+  const windowKeys = new Set(windowSlots.map((s) => s.key));
+  const closedSlotKeys = new Set(windowSlots.slice(0, -1).map((s) => s.key));
+  const windowEndKey = windowSlots[windowSlots.length - 1]?.key ?? getMonthKey(now);
+
+  if (dateColIdx < 0) {
+    return {
+      summary: buildMissingDateSummary(now, windowSlots, windowEndKey, sourceColIdx >= 0),
+      closedSnapshot: null,
+    };
+  }
+
+  const hasSourceCol = sourceColIdx >= 0;
+  const windowStartKey = windowSlots[0]?.key ?? windowEndKey;
 
   const canReuseClosed = Boolean(
     closedSnapshot &&
-      dateColIdx >= 0 &&
-      closedSnapshot.year === year &&
-      closedSnapshot.closedThroughMonth === closedThrough &&
-      closedSnapshot.countsByMonth.length === closedThrough &&
+      closedSnapshot.windowEndKey === windowEndKey &&
+      closedSnapshot.hasFullClosedWindow &&
+      closedSnapshot.hasSourceCol === hasSourceCol &&
+      closedSnapshot.windowCountsByMonth &&
       closedSnapshot.closedWindowCountsByMonthAndSource,
   );
 
@@ -794,16 +1122,16 @@ export function computeYtdSummaryFromCsv(
   const closedWindowKeys = new Set(closedWindowSlots.map((s) => s.key));
   const closedWindowCounts: Record<string, Record<string, number>> = {};
 
-  const countsByMonth = new Array<number>(monthsElapsed).fill(0);
+  const countsByMonthMap = new Map<string, number>();
   const countsBySource = new Map<string, number>();
   const closedCountsBySource = new Map<string, number>();
-  let totalYtd = 0;
+  let hasDataBeforeWindow = canReuseClosed
+    ? Boolean(closedSnapshot?.hasDataBeforeWindow)
+    : false;
 
   if (canReuseClosed && closedSnapshot) {
-    for (let i = 0; i < closedThrough; i += 1) {
-      const c = closedSnapshot.countsByMonth[i] ?? 0;
-      countsByMonth[i] = c;
-      totalYtd += c;
+    for (const [mKey, c] of Object.entries(closedSnapshot.windowCountsByMonth)) {
+      countsByMonthMap.set(mKey, c);
     }
     for (const [src, cnt] of Object.entries(closedSnapshot.countsBySource)) {
       countsBySource.set(src, cnt);
@@ -826,144 +1154,96 @@ export function computeYtdSummaryFromCsv(
     if (!line.trim()) continue;
 
     const fields = splitCsvLine(line, delimiter);
+    const parsed = parseInvgateDate(fields[dateColIdx]);
+    if (!parsed) continue;
 
-    if (dateColIdx >= 0) {
-      const parsed = parseInvgateDate(fields[dateColIdx]);
-      if (!parsed) continue;
+    const { year: parsedYear, month: parsedMonth } = getArtDateParts(parsed);
+    const mKey = formatMonthKey(parsedYear, parsedMonth);
+    if (mKey < windowStartKey) hasDataBeforeWindow = true;
+    if (hasSourceCol && !canReuseClosed && closedWindowKeys.has(mKey)) {
+      const rawSrc = fields[sourceColIdx] ?? "";
+      recordClosedWindowCount(
+        closedWindowCounts,
+        mKey,
+        normalizeMainChannelLabel(rawSrc),
+      );
+    }
 
-      if (sourceColIdx >= 0 && !canReuseClosed) {
-        const mKey = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}`;
-        if (closedWindowKeys.has(mKey)) {
-          const rawSrc = fields[sourceColIdx] ?? "";
-          recordClosedWindowCount(
-            closedWindowCounts,
-            mKey,
-            normalizeMainChannelLabel(rawSrc),
-          );
-        }
-      }
+    if (!windowKeys.has(mKey)) continue;
+    if (canReuseClosed && closedSlotKeys.has(mKey)) continue;
 
-      if (parsed.getFullYear() !== year) continue;
-      const monthIdx = parsed.getMonth();
-      if (monthIdx < 0 || monthIdx >= monthsElapsed) continue;
+    countsByMonthMap.set(mKey, (countsByMonthMap.get(mKey) ?? 0) + 1);
 
-      if (canReuseClosed && monthIdx < closedThrough) {
-        continue;
-      }
-
-      countsByMonth[monthIdx] += 1;
-      totalYtd += 1;
-
-      if (sourceColIdx >= 0) {
-        const rawSrc = fields[sourceColIdx];
-        const label = rawSrc && rawSrc.trim() ? rawSrc.trim() : "Sin especificar";
-        countsBySource.set(label, (countsBySource.get(label) ?? 0) + 1);
-        if (!canReuseClosed && monthIdx < closedThrough) {
-          closedCountsBySource.set(
-            label,
-            (closedCountsBySource.get(label) ?? 0) + 1,
-          );
-        }
-      }
-    } else {
-      totalYtd += 1;
-      if (sourceColIdx >= 0) {
-        const rawSrc = fields[sourceColIdx];
-        const label = rawSrc && rawSrc.trim() ? rawSrc.trim() : "Sin especificar";
-        countsBySource.set(label, (countsBySource.get(label) ?? 0) + 1);
+    if (hasSourceCol) {
+      const rawSrc = fields[sourceColIdx];
+      const label = rawSrc && rawSrc.trim() ? rawSrc.trim() : "Sin especificar";
+      countsBySource.set(label, (countsBySource.get(label) ?? 0) + 1);
+      if (!canReuseClosed && closedSlotKeys.has(mKey)) {
+        closedCountsBySource.set(
+          label,
+          (closedCountsBySource.get(label) ?? 0) + 1,
+        );
       }
     }
   }
 
-  const closedMonthsCount = dateColIdx >= 0 && monthsElapsed > 1 ? monthsElapsed - 1 : 0;
-  const closedTotalYtd =
-    dateColIdx >= 0
-      ? countsByMonth.slice(0, closedMonthsCount).reduce((acc, c) => acc + c, 0)
-      : 0;
-  const avgDivisor = closedMonthsCount > 0 ? closedMonthsCount : monthsElapsed;
-  const monthlyAverage =
-    closedMonthsCount > 0
-      ? Math.round(closedTotalYtd / closedMonthsCount)
-      : Math.round(totalYtd / monthsElapsed);
+  const { summary, hasFullClosedWindow } = buildRollingWindowSummary({
+    now,
+    windowSlots,
+    countsByMonthMap,
+    countsBySource,
+    closedCountsBySource,
+    closedWindowSlots,
+    closedWindowCounts,
+    hasSourceCol,
+    hasDataBeforeWindow,
+  });
 
-  let runningTotal = 0;
-  const monthlyBreakdown: MonthlyBreakdownItem[] =
-    dateColIdx >= 0
-      ? countsByMonth.map((count, idx) => {
-          runningTotal += count;
-          const monthNum = idx + 1;
-          const isPartial = monthNum === monthsElapsed;
-          const sharePercent =
-            totalYtd > 0 ? Number(((count / totalYtd) * 100).toFixed(1)) : 0;
-          const cumulativeAvg = Math.round(runningTotal / monthNum);
-          const diffFromAvg = isPartial ? null : Math.round(count - monthlyAverage);
-          return {
-            month: monthNum,
-            label: MONTH_LABELS[idx] ?? `M${monthNum}`,
-            count,
-            sharePercent,
-            cumulativeAvg,
-            diffFromAvg,
-            isPartial,
-          };
-        })
-      : [];
-
-  const nextClosedSnapshot: ClosedMonthsSnapshot | null =
-    dateColIdx >= 0
-      ? canReuseClosed && closedSnapshot
-        ? closedSnapshot
-        : {
-            year,
-            closedThroughMonth: closedThrough,
-            countsByMonth: countsByMonth.slice(0, closedThrough),
-            countsBySource: Object.fromEntries(closedCountsBySource.entries()),
-            closedWindowCountsByMonthAndSource: closedWindowCounts,
-          }
-      : null;
-
-  const channelTrend6m =
-    dateColIdx >= 0 && sourceColIdx >= 0
-      ? buildChannelTrend6m(closedWindowSlots, closedWindowCounts)
-      : EMPTY_CHANNEL_TREND;
-
-  const currentMonthProjection =
-    dateColIdx >= 0
-      ? buildCurrentMonthProjection(
-          now,
-          countsByMonth[monthsElapsed - 1] ?? 0,
-          monthlyAverage,
-        )
-      : null;
+  const nextClosedSnapshot: ClosedMonthsSnapshot =
+    canReuseClosed && closedSnapshot
+      ? closedSnapshot
+      : {
+          windowEndKey,
+          hasFullClosedWindow,
+          hasSourceCol,
+          hasDataBeforeWindow,
+          windowCountsByMonth: Object.fromEntries(
+            windowSlots
+              .slice(0, -1)
+              .map((s) => [s.key, countsByMonthMap.get(s.key) ?? 0]),
+          ),
+          countsBySource: Object.fromEntries(closedCountsBySource.entries()),
+          closedWindowCountsByMonthAndSource: closedWindowCounts,
+        };
 
   return {
-    summary: {
-      year,
-      monthsElapsed,
-      closedMonthsCount,
-      closedTotalYtd,
-      totalYtd,
-      monthlyAverage,
-      currentMonthProjection,
-      hasDateBreakdown: dateColIdx >= 0,
-      monthlyBreakdown,
-      hasSourceBreakdown: sourceColIdx >= 0,
-      sourceBreakdown:
-        sourceColIdx >= 0
-          ? buildSourceBreakdown(
-              countsBySource,
-              totalYtd,
-              avgDivisor,
-              closedMonthsCount > 0 ? closedCountsBySource : undefined,
-            )
-          : [],
-      channelTrend6m,
-    },
+    summary,
     closedSnapshot: nextClosedSnapshot,
   };
 }
 
-/** Parsea fechas de InvGate en formato ISO, DD/MM/YYYY o timestamp Unix. */
+function buildArtWallClockDate(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  min = 0,
+  sec = 0,
+): Date | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const check = new Date(Date.UTC(year, month - 1, day, hour, min, sec));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  // ART es UTC-3 (sin DST): sumar 3h guarda el instante exacto en UTC.
+  return new Date(Date.UTC(year, month - 1, day, hour + 3, min, sec));
+}
+
+/** Parsea fechas de InvGate respetando timestamps con zona horaria y asumiendo ART si no traen offset. */
 export function parseInvgateDate(raw: unknown): Date | null {
   if (raw === null || raw === undefined || raw === "") return null;
 
@@ -982,26 +1262,37 @@ export function parseInvgateDate(raw: unknown): Date | null {
     return parseInvgateDate(Number(trimmed));
   }
 
-  // Formato DD/MM/YYYY[,][ HH:mm[:ss]]
+  // Formato DD/MM/YYYY[,][ HH:mm[:ss]] (sin offset -> hora Argentina)
   const dmyMatch = trimmed.match(
     /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:(?:,\s*|[ T])(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/,
   );
   if (dmyMatch) {
-    const day = Number(dmyMatch[1]);
-    const month = Number(dmyMatch[2]);
-    const year = Number(dmyMatch[3]);
-    const hour = Number(dmyMatch[4] ?? 0);
-    const min = Number(dmyMatch[5] ?? 0);
-    const sec = Number(dmyMatch[6] ?? 0);
-    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-    const d = new Date(year, month - 1, day, hour, min, sec);
-    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
-      return null;
-    }
-    return d;
+    return buildArtWallClockDate(
+      Number(dmyMatch[3]),
+      Number(dmyMatch[2]),
+      Number(dmyMatch[1]),
+      Number(dmyMatch[4] ?? 0),
+      Number(dmyMatch[5] ?? 0),
+      Number(dmyMatch[6] ?? 0),
+    );
   }
 
-  // ISO / YYYY-MM-DD HH:mm:ss
+  // ISO / YYYY-MM-DD[T ]HH:mm[:ss][.sss] sin offset -> hora Argentina
+  const isoLocalMatch = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?)?$/,
+  );
+  if (isoLocalMatch) {
+    return buildArtWallClockDate(
+      Number(isoLocalMatch[1]),
+      Number(isoLocalMatch[2]),
+      Number(isoLocalMatch[3]),
+      Number(isoLocalMatch[4] ?? 0),
+      Number(isoLocalMatch[5] ?? 0),
+      Number(isoLocalMatch[6] ?? 0),
+    );
+  }
+
+  // Timestamp absoluto con offset explícito (Z o ±HH:MM)
   const normalized = trimmed.includes(" ") && !trimmed.includes("T")
     ? trimmed.replace(" ", "T")
     : trimmed;
@@ -1123,14 +1414,16 @@ export function filterMainSources(
   return result;
 }
 
-/** Calcula totales y promedio mensual YTD a partir de las filas de la vista. */
+/** Calcula totales y promedio mensual de la ventana móvil de 12 meses (incluyendo el mes actual). */
 export function computeYtdSummary(
   rows: Record<string, unknown>[],
   metadata: ViewColumnMeta[],
   now = new Date(),
 ): YtdRequestsSummary {
-  const year = now.getFullYear();
-  const monthsElapsed = Math.max(1, now.getMonth() + 1);
+  const windowSlots = getRollingMonthWindows(now, ROLLING_WINDOW_MONTHS);
+  const windowKeys = new Set(windowSlots.map((s) => s.key));
+  const closedSlotKeys = new Set(windowSlots.slice(0, -1).map((s) => s.key));
+  const windowEndKey = windowSlots[windowSlots.length - 1]?.key ?? getMonthKey(now);
   const dateColId = findCreationDateColumnId(metadata);
   const sourceColId = findSourceColumnId(metadata);
   const countsBySource = new Map<string, number>();
@@ -1146,129 +1439,64 @@ export function computeYtdSummary(
   };
 
   if (!dateColId) {
-    const totalYtd = rows.length;
-    for (const row of rows) {
-      recordSource(row);
-    }
-    return {
-      year,
-      monthsElapsed,
-      closedMonthsCount: 0,
-      closedTotalYtd: 0,
-      totalYtd,
-      monthlyAverage: Math.round(totalYtd / monthsElapsed),
-      currentMonthProjection: null,
-      hasDateBreakdown: false,
-      monthlyBreakdown: [],
-      hasSourceBreakdown: Boolean(sourceColId),
-      sourceBreakdown: sourceColId
-        ? buildSourceBreakdown(countsBySource, totalYtd, monthsElapsed)
-        : [],
-      channelTrend6m: EMPTY_CHANNEL_TREND,
-    };
+    return buildMissingDateSummary(
+      now,
+      windowSlots,
+      windowEndKey,
+      Boolean(sourceColId),
+    );
   }
 
   const closedWindowSlots = getLastClosedMonthWindows(now, 6);
   const closedWindowKeys = new Set(closedWindowSlots.map((s) => s.key));
   const closedWindowCounts: Record<string, Record<string, number>> = {};
 
-  const closedMonthsCount = monthsElapsed > 1 ? monthsElapsed - 1 : 0;
   const closedCountsBySource = new Map<string, number>();
-  const countsByMonth = new Array<number>(monthsElapsed).fill(0);
-  let totalYtd = 0;
+  const countsByMonthMap = new Map<string, number>();
+  const windowStartKey = windowSlots[0]?.key ?? windowEndKey;
+  let hasDataBeforeWindow = false;
 
   for (const row of rows) {
     const parsed = parseInvgateDate(row[dateColId]);
     if (!parsed) continue;
 
-    if (sourceColId) {
-      const mKey = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}`;
-      if (closedWindowKeys.has(mKey)) {
-        const rawVal = row[sourceColId];
-        const rawSrc = typeof rawVal === "string" ? rawVal : "";
-        recordClosedWindowCount(
-          closedWindowCounts,
-          mKey,
-          normalizeMainChannelLabel(rawSrc),
-        );
-      }
+    const { year: parsedYear, month: parsedMonth } = getArtDateParts(parsed);
+    const mKey = formatMonthKey(parsedYear, parsedMonth);
+    if (mKey < windowStartKey) hasDataBeforeWindow = true;
+    if (sourceColId && closedWindowKeys.has(mKey)) {
+      const rawVal = row[sourceColId];
+      const rawSrc = typeof rawVal === "string" ? rawVal : "";
+      recordClosedWindowCount(
+        closedWindowCounts,
+        mKey,
+        normalizeMainChannelLabel(rawSrc),
+      );
     }
 
-    if (parsed.getFullYear() !== year) continue;
-    const monthIdx = parsed.getMonth();
-    if (monthIdx >= 0 && monthIdx < monthsElapsed) {
-      countsByMonth[monthIdx] += 1;
-      totalYtd += 1;
-      recordSource(row);
-      if (sourceColId && monthIdx < closedMonthsCount) {
-        const rawVal = row[sourceColId];
-        const label =
-          typeof rawVal === "string" && rawVal.trim()
-            ? rawVal.trim()
-            : "Sin especificar";
-        closedCountsBySource.set(label, (closedCountsBySource.get(label) ?? 0) + 1);
-      }
+    if (!windowKeys.has(mKey)) continue;
+    countsByMonthMap.set(mKey, (countsByMonthMap.get(mKey) ?? 0) + 1);
+    recordSource(row);
+    if (sourceColId && closedSlotKeys.has(mKey)) {
+      const rawVal = row[sourceColId];
+      const label =
+        typeof rawVal === "string" && rawVal.trim()
+          ? rawVal.trim()
+          : "Sin especificar";
+      closedCountsBySource.set(label, (closedCountsBySource.get(label) ?? 0) + 1);
     }
   }
 
-  const closedTotalYtd = countsByMonth
-    .slice(0, closedMonthsCount)
-    .reduce((acc, c) => acc + c, 0);
-  const avgDivisor = closedMonthsCount > 0 ? closedMonthsCount : monthsElapsed;
-  const monthlyAverage =
-    closedMonthsCount > 0
-      ? Math.round(closedTotalYtd / closedMonthsCount)
-      : Math.round(totalYtd / monthsElapsed);
-
-  let runningTotal = 0;
-  const monthlyBreakdown: MonthlyBreakdownItem[] = countsByMonth.map(
-    (count, idx) => {
-      runningTotal += count;
-      const monthNum = idx + 1;
-      const isPartial = monthNum === monthsElapsed;
-      const sharePercent =
-        totalYtd > 0 ? Number(((count / totalYtd) * 100).toFixed(1)) : 0;
-      const cumulativeAvg = Math.round(runningTotal / monthNum);
-      const diffFromAvg = isPartial ? null : Math.round(count - monthlyAverage);
-      return {
-        month: monthNum,
-        label: MONTH_LABELS[idx] ?? `M${monthNum}`,
-        count,
-        sharePercent,
-        cumulativeAvg,
-        diffFromAvg,
-        isPartial,
-      };
-    },
-  );
-
-  return {
-    year,
-    monthsElapsed,
-    closedMonthsCount,
-    closedTotalYtd,
-    totalYtd,
-    monthlyAverage,
-    currentMonthProjection: buildCurrentMonthProjection(
-      now,
-      countsByMonth[monthsElapsed - 1] ?? 0,
-      monthlyAverage,
-    ),
-    hasDateBreakdown: true,
-    monthlyBreakdown,
-    hasSourceBreakdown: Boolean(sourceColId),
-    sourceBreakdown: sourceColId
-      ? buildSourceBreakdown(
-          countsBySource,
-          totalYtd,
-          avgDivisor,
-          closedMonthsCount > 0 ? closedCountsBySource : undefined,
-        )
-      : [],
-    channelTrend6m: sourceColId
-      ? buildChannelTrend6m(closedWindowSlots, closedWindowCounts)
-      : EMPTY_CHANNEL_TREND,
-  };
+  return buildRollingWindowSummary({
+    now,
+    windowSlots,
+    countsByMonthMap,
+    countsBySource,
+    closedCountsBySource,
+    closedWindowSlots,
+    closedWindowCounts,
+    hasSourceCol: Boolean(sourceColId),
+    hasDataBeforeWindow,
+  }).summary;
 }
 
 async function fetchExportEnvelope(
@@ -1378,10 +1606,14 @@ async function fetchExportEnvelope(
     }
 
     const now = new Date();
+    const shouldReuseSnapshot =
+      !forceFullRebuild &&
+      previousEnvelope?.report?.summary?.windowEndKey === getMonthKey(now) &&
+      previousEnvelope?.closedSnapshot?.hasFullClosedWindow;
     const { summary, closedSnapshot } = computeYtdSummaryFromCsv(
       csvText,
       now,
-      forceFullRebuild ? null : previousEnvelope?.closedSnapshot,
+      shouldReuseSnapshot ? previousEnvelope?.closedSnapshot : null,
     );
 
     return {
@@ -1421,50 +1653,22 @@ async function fetchExportEnvelope(
 
 async function fetchViewEnvelope(viewId: number): Promise<PersistedYtdReport> {
   const emptySummary = computeYtdSummary([], [], new Date());
-  const allRows: Record<string, unknown>[] = [];
-  let metadata: ViewColumnMeta[] = [];
-  let pageKey: string | null = null;
-
-  for (let page = 0; page < MAX_PAGES; page += 1) {
-    const search = new URLSearchParams({
-      view_id: String(viewId),
-      sort_by: "id",
-      order_by: "asc",
-    });
-    if (pageKey) search.set("page_key", pageKey);
-
-    const result = await invgateGet<InvgateViewDetailsResponse>(
-      `${DETAILS_BY_VIEW_ENDPOINT}?${search.toString()}`,
-      25000,
-    );
-
-    if (!result.ok) {
-      return {
-        report: {
-          configured: true,
-          viewId,
-          sourceType: "view",
-          dataSource: "error",
-          errorMessage: result.message || "Error consultando la vista de InvGate.",
-          fetchedAt: new Date().toISOString(),
-          summary: emptySummary,
-        },
-        exportFingerprint: null,
-        closedSnapshot: null,
-        refreshAfterMs: Date.now() + RETRY_BACKOFF_MS,
-      };
-    }
-
-    if (page === 0 && Array.isArray(result.data?.metadata)) {
-      metadata = result.data.metadata;
-    }
-
-    const pageRows = Array.isArray(result.data?.data) ? result.data.data : [];
-    allRows.push(...pageRows);
-
-    const nextKey = result.data?.next_page_key;
-    if (!nextKey) break;
-    pageKey = nextKey;
+  const res = await fetchAllViewPages(viewId, 25000);
+  if (!res.ok) {
+    return {
+      report: {
+        configured: true,
+        viewId,
+        sourceType: "view",
+        dataSource: "error",
+        errorMessage: res.error,
+        fetchedAt: new Date().toISOString(),
+        summary: emptySummary,
+      },
+      exportFingerprint: null,
+      closedSnapshot: null,
+      refreshAfterMs: Date.now() + RETRY_BACKOFF_MS,
+    };
   }
 
   const now = new Date();
@@ -1476,7 +1680,7 @@ async function fetchViewEnvelope(viewId: number): Promise<PersistedYtdReport> {
       sourceType: "view",
       dataSource: "invgate",
       fetchedAt: now.toISOString(),
-      summary: computeYtdSummary(allRows, metadata, now),
+      summary: computeYtdSummary(res.rows, res.metadata, now),
     },
     exportFingerprint: null,
     closedSnapshot: null,
@@ -1484,56 +1688,119 @@ async function fetchViewEnvelope(viewId: number): Promise<PersistedYtdReport> {
   };
 }
 
-function runReportRefresh(
-  previousEnvelope: PersistedYtdReport | null,
-  forceFullRebuild: boolean,
-): Promise<PersistedYtdReport | null> {
-  if (inFlightReportRefresh) return inFlightReportRefresh;
+export interface RefreshExecutionHooks {
+  executeRefresh: (
+    previousEnvelope: PersistedYtdReport | null,
+    forceFullRebuild: boolean,
+  ) => Promise<PersistedYtdReport | null>;
+  getLatestValid: (
+    fallback: PersistedYtdReport | null,
+  ) => PersistedYtdReport | null;
+  persistValid: (envelope: PersistedYtdReport) => void;
+}
 
-  inFlightReportRefresh = (async () => {
-    try {
-      const exportUrl = getYtdExportUrl();
-      let next: PersistedYtdReport | null = null;
+/**
+ * Coordina refreshes incrementales y manuales completos:
+ * - Incrementales coalescen sobre cualquier refresh en vuelo o encolado.
+ * - Si llega `forceFullRebuild=true` durante un incremental, espera a que termine
+ *   y ejecuta (coalesciendo múltiples manuales) un único rebuild completo con el caché más reciente.
+ * - Si ese rebuild falla, preserva el caché válido más reciente y retorna el error.
+ */
+export function createReportRefreshCoordinator(hooks: RefreshExecutionHooks) {
+  let inFlight: {
+    promise: Promise<PersistedYtdReport | null>;
+    isFullRebuild: boolean;
+  } | null = null;
+  let queuedFullRebuild: Promise<PersistedYtdReport | null> | null = null;
 
-      if (exportUrl) {
-        next = await fetchExportEnvelope(
-          exportUrl,
+  const run = (
+    previousEnvelope: PersistedYtdReport | null,
+    forceFullRebuild: boolean,
+  ): Promise<PersistedYtdReport | null> => {
+    if (inFlight) {
+      if (!forceFullRebuild || inFlight.isFullRebuild) {
+        return inFlight.promise;
+      }
+      if (queuedFullRebuild) {
+        return queuedFullRebuild;
+      }
+      const pending = inFlight.promise;
+      const queued = pending
+        .catch(() => null)
+        .then(() => {
+          const latestValid = hooks.getLatestValid(previousEnvelope);
+          queuedFullRebuild = null;
+          return run(latestValid, true);
+        });
+      queuedFullRebuild = queued;
+      return queued;
+    }
+
+    if (queuedFullRebuild) {
+      return queuedFullRebuild;
+    }
+
+    const promise = (async () => {
+      try {
+        const next = await hooks.executeRefresh(
           previousEnvelope,
           forceFullRebuild,
         );
-      } else {
-        const viewId = getYtdViewId();
-        if (viewId) {
-          next = await fetchViewEnvelope(viewId);
+        if (!next) return null;
+
+        if (next.report.dataSource === "invgate") {
+          hooks.persistValid(next);
+          return next;
         }
-      }
 
-      if (!next) return null;
+        const latestValid = hooks.getLatestValid(previousEnvelope);
+        if (latestValid && latestValid.report.dataSource === "invgate") {
+          hooks.persistValid({
+            ...latestValid,
+            refreshAfterMs: Date.now() + RETRY_BACKOFF_MS,
+          });
+          return next;
+        }
 
-      if (next.report.dataSource === "invgate") {
-        cachedEnvelope = next;
-        writePersistedCache(YTD_REPORT_CACHE_KEY, next, PERSISTED_TTL_MS);
         return next;
+      } finally {
+        inFlight = null;
       }
+    })();
 
-      if (previousEnvelope && previousEnvelope.report.dataSource === "invgate") {
-        const fallback: PersistedYtdReport = {
-          ...previousEnvelope,
-          refreshAfterMs: Date.now() + RETRY_BACKOFF_MS,
-        };
-        cachedEnvelope = fallback;
-        writePersistedCache(YTD_REPORT_CACHE_KEY, fallback, PERSISTED_TTL_MS);
-        return next; // retorna el error al caller si fue forzado; SWR ya devolvió previous
-      }
+    inFlight = { promise, isFullRebuild: forceFullRebuild };
+    return promise;
+  };
 
-      return next;
-    } finally {
-      inFlightReportRefresh = null;
-    }
-  })();
-
-  return inFlightReportRefresh;
+  return run;
 }
+
+const runReportRefresh = createReportRefreshCoordinator({
+  executeRefresh: async (previousEnvelope, forceFullRebuild) => {
+    const exportUrl = getYtdExportUrl();
+    if (exportUrl) {
+      return fetchExportEnvelope(exportUrl, previousEnvelope, forceFullRebuild);
+    }
+    const viewId = getYtdViewId();
+    if (viewId) {
+      return fetchViewEnvelope(viewId);
+    }
+    return null;
+  },
+  getLatestValid: (fallback) => {
+    const currentKey = getMonthKey(new Date());
+    if (isValidPersistedReport(cachedEnvelope, currentKey)) {
+      return cachedEnvelope;
+    }
+    return fallback && isValidPersistedReport(fallback, currentKey)
+      ? fallback
+      : null;
+  },
+  persistValid: (envelope) => {
+    cachedEnvelope = envelope;
+    writePersistedCache(YTD_REPORT_CACHE_KEY, envelope, PERSISTED_TTL_MS);
+  },
+});
 
 /** Fuerza reconstrucción completa del CSV y de los incidentes masivos sin borrar cache buena si falla. */
 export async function forceRefreshYtdRequests(): Promise<{
@@ -1546,7 +1813,7 @@ export async function forceRefreshYtdRequests(): Promise<{
   }
   const previousValid = isValidPersistedReport(
     cachedEnvelope,
-    new Date().getFullYear(),
+    getMonthKey(new Date()),
   )
     ? cachedEnvelope
     : null;
@@ -1563,20 +1830,24 @@ export async function forceRefreshYtdRequests(): Promise<{
 
   const majorViewId = getMajorIncidentsViewId();
   if (majorViewId) {
-    await runMajorRefresh(majorViewId, res.report.summary.year, cachedMajorEnvelope);
+    await runMajorRefresh(
+      majorViewId,
+      res.report.summary.windowEndKey,
+      cachedMajorEnvelope,
+    );
   }
 
   return { ok: true, report: res.report };
 }
 
-/** Obtiene el reporte YTD desde cache persistida (04:35 ART diario + SWR) o InvGate. */
+/** Obtiene el reporte de últimos 12 meses desde cache persistida (04:35 ART diario + SWR) o InvGate. */
 export async function getYtdRequestsReport(): Promise<YtdRequestsReport> {
   if (!cachedEnvelope) {
     cachedEnvelope = readPersistedCache<PersistedYtdReport>(YTD_REPORT_CACHE_KEY);
   }
 
-  const currentYear = new Date().getFullYear();
-  const validEnvelope = isValidPersistedReport(cachedEnvelope, currentYear)
+  const currentWindowEndKey = getMonthKey(new Date());
+  const validEnvelope = isValidPersistedReport(cachedEnvelope, currentWindowEndKey)
     ? cachedEnvelope
     : null;
 
