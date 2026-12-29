@@ -295,7 +295,6 @@ interface PersistedMajorIncidents {
 
 let cachedEnvelope: PersistedYtdReport | null = null;
 let cachedMajorEnvelope: PersistedMajorIncidents | null = null;
-let inFlightReportRefresh: Promise<PersistedYtdReport | null> | null = null;
 let inFlightMajorRefresh: Promise<PersistedMajorIncidents | null> | null = null;
 
 export function invalidateYtdRequestsCache(): void {
@@ -1689,56 +1688,119 @@ async function fetchViewEnvelope(viewId: number): Promise<PersistedYtdReport> {
   };
 }
 
-function runReportRefresh(
-  previousEnvelope: PersistedYtdReport | null,
-  forceFullRebuild: boolean,
-): Promise<PersistedYtdReport | null> {
-  if (inFlightReportRefresh) return inFlightReportRefresh;
+export interface RefreshExecutionHooks {
+  executeRefresh: (
+    previousEnvelope: PersistedYtdReport | null,
+    forceFullRebuild: boolean,
+  ) => Promise<PersistedYtdReport | null>;
+  getLatestValid: (
+    fallback: PersistedYtdReport | null,
+  ) => PersistedYtdReport | null;
+  persistValid: (envelope: PersistedYtdReport) => void;
+}
 
-  inFlightReportRefresh = (async () => {
-    try {
-      const exportUrl = getYtdExportUrl();
-      let next: PersistedYtdReport | null = null;
+/**
+ * Coordina refreshes incrementales y manuales completos:
+ * - Incrementales coalescen sobre cualquier refresh en vuelo o encolado.
+ * - Si llega `forceFullRebuild=true` durante un incremental, espera a que termine
+ *   y ejecuta (coalesciendo múltiples manuales) un único rebuild completo con el caché más reciente.
+ * - Si ese rebuild falla, preserva el caché válido más reciente y retorna el error.
+ */
+export function createReportRefreshCoordinator(hooks: RefreshExecutionHooks) {
+  let inFlight: {
+    promise: Promise<PersistedYtdReport | null>;
+    isFullRebuild: boolean;
+  } | null = null;
+  let queuedFullRebuild: Promise<PersistedYtdReport | null> | null = null;
 
-      if (exportUrl) {
-        next = await fetchExportEnvelope(
-          exportUrl,
+  const run = (
+    previousEnvelope: PersistedYtdReport | null,
+    forceFullRebuild: boolean,
+  ): Promise<PersistedYtdReport | null> => {
+    if (inFlight) {
+      if (!forceFullRebuild || inFlight.isFullRebuild) {
+        return inFlight.promise;
+      }
+      if (queuedFullRebuild) {
+        return queuedFullRebuild;
+      }
+      const pending = inFlight.promise;
+      const queued = pending
+        .catch(() => null)
+        .then(() => {
+          const latestValid = hooks.getLatestValid(previousEnvelope);
+          queuedFullRebuild = null;
+          return run(latestValid, true);
+        });
+      queuedFullRebuild = queued;
+      return queued;
+    }
+
+    if (queuedFullRebuild) {
+      return queuedFullRebuild;
+    }
+
+    const promise = (async () => {
+      try {
+        const next = await hooks.executeRefresh(
           previousEnvelope,
           forceFullRebuild,
         );
-      } else {
-        const viewId = getYtdViewId();
-        if (viewId) {
-          next = await fetchViewEnvelope(viewId);
+        if (!next) return null;
+
+        if (next.report.dataSource === "invgate") {
+          hooks.persistValid(next);
+          return next;
         }
-      }
 
-      if (!next) return null;
+        const latestValid = hooks.getLatestValid(previousEnvelope);
+        if (latestValid && latestValid.report.dataSource === "invgate") {
+          hooks.persistValid({
+            ...latestValid,
+            refreshAfterMs: Date.now() + RETRY_BACKOFF_MS,
+          });
+          return next;
+        }
 
-      if (next.report.dataSource === "invgate") {
-        cachedEnvelope = next;
-        writePersistedCache(YTD_REPORT_CACHE_KEY, next, PERSISTED_TTL_MS);
         return next;
+      } finally {
+        inFlight = null;
       }
+    })();
 
-      if (previousEnvelope && previousEnvelope.report.dataSource === "invgate") {
-        const fallback: PersistedYtdReport = {
-          ...previousEnvelope,
-          refreshAfterMs: Date.now() + RETRY_BACKOFF_MS,
-        };
-        cachedEnvelope = fallback;
-        writePersistedCache(YTD_REPORT_CACHE_KEY, fallback, PERSISTED_TTL_MS);
-        return next; // retorna el error al caller si fue forzado; SWR ya devolvió previous
-      }
+    inFlight = { promise, isFullRebuild: forceFullRebuild };
+    return promise;
+  };
 
-      return next;
-    } finally {
-      inFlightReportRefresh = null;
-    }
-  })();
-
-  return inFlightReportRefresh;
+  return run;
 }
+
+const runReportRefresh = createReportRefreshCoordinator({
+  executeRefresh: async (previousEnvelope, forceFullRebuild) => {
+    const exportUrl = getYtdExportUrl();
+    if (exportUrl) {
+      return fetchExportEnvelope(exportUrl, previousEnvelope, forceFullRebuild);
+    }
+    const viewId = getYtdViewId();
+    if (viewId) {
+      return fetchViewEnvelope(viewId);
+    }
+    return null;
+  },
+  getLatestValid: (fallback) => {
+    const currentKey = getMonthKey(new Date());
+    if (isValidPersistedReport(cachedEnvelope, currentKey)) {
+      return cachedEnvelope;
+    }
+    return fallback && isValidPersistedReport(fallback, currentKey)
+      ? fallback
+      : null;
+  },
+  persistValid: (envelope) => {
+    cachedEnvelope = envelope;
+    writePersistedCache(YTD_REPORT_CACHE_KEY, envelope, PERSISTED_TTL_MS);
+  },
+});
 
 /** Fuerza reconstrucción completa del CSV y de los incidentes masivos sin borrar cache buena si falla. */
 export async function forceRefreshYtdRequests(): Promise<{

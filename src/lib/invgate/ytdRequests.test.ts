@@ -13,6 +13,7 @@ import {
   getRollingMonthWindows,
   getMonthKey,
   fetchAllViewPages,
+  createReportRefreshCoordinator,
   computeYtdSummaryFromCsv,
   computeYtdSummary,
   computeLinearTrend,
@@ -1009,5 +1010,235 @@ describe("channelTrend6m", () => {
 
     const incremental = computeYtdSummaryFromCsv(csv, dec26, full.closedSnapshot);
     assert.deepEqual(incremental.summary.channelTrend6m, full.summary.channelTrend6m);
+  });
+});
+
+describe("createReportRefreshCoordinator concurrency", () => {
+  const makeCsv = (extraClosedRow: boolean): string => {
+    const rows = [
+      "ID,Origen,Fecha de creación",
+      '1,Web,"10/01/2026, 10:00"',
+      '2,Web,"10/02/2026, 10:00"',
+      '3,Web,"10/03/2026, 10:00"',
+      '4,Web,"10/04/2026, 10:00"',
+      '5,Web,"10/05/2026, 10:00"',
+      '6,Web,"10/06/2026, 10:00"',
+      '7,Web,"10/07/2026, 10:00"',
+      '8,Web,"10/08/2026, 10:00"',
+      '9,Web,"10/09/2026, 10:00"',
+      '10,Web,"10/10/2026, 10:00"',
+      '11,Web,"10/11/2026, 10:00"',
+      '12,Web,"10/12/2026, 10:00"',
+    ];
+    if (extraClosedRow) {
+      rows.push('99,Web,"15/06/2026, 10:00"');
+    }
+    return rows.join("\n");
+  };
+
+  it("queues a single full rebuild when manual refreshes arrive during an in-flight incremental refresh", async () => {
+    const now = new Date("2026-12-28T12:00:00-03:00");
+    const seedParsed = computeYtdSummaryFromCsv(makeCsv(false), now, null);
+    let stored = {
+      schemaVersion: YTD_SCHEMA_VERSION,
+      report: {
+        configured: true,
+        viewId: null,
+        sourceType: "export" as const,
+        dataSource: "invgate" as const,
+        fetchedAt: now.toISOString(),
+        summary: seedParsed.summary,
+      },
+      exportFingerprint: "/seed.csv",
+      closedSnapshot: seedParsed.closedSnapshot,
+      refreshAfterMs: 0,
+    };
+
+    const calls: Array<{ forceFullRebuild: boolean; prevTotal: number | null }> = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const updatedCsv = makeCsv(true);
+
+    const run = createReportRefreshCoordinator({
+      executeRefresh: async (prev, forceFullRebuild) => {
+        calls.push({ forceFullRebuild, prevTotal: prev?.report.summary.totalYtd ?? null });
+        if (calls.length === 1) {
+          await firstGate;
+        }
+        const parsed = computeYtdSummaryFromCsv(
+          updatedCsv,
+          now,
+          forceFullRebuild ? null : prev?.closedSnapshot,
+        );
+        return {
+          schemaVersion: YTD_SCHEMA_VERSION,
+          report: {
+            configured: true,
+            viewId: null,
+            sourceType: "export" as const,
+            dataSource: "invgate" as const,
+            fetchedAt: now.toISOString(),
+            summary: parsed.summary,
+          },
+          exportFingerprint: forceFullRebuild ? "/full.csv" : "/inc.csv",
+          closedSnapshot: parsed.closedSnapshot,
+          refreshAfterMs: now.getTime() + 60_000,
+        };
+      },
+      getLatestValid: (fallback) => stored ?? fallback,
+      persistValid: (next) => {
+        stored = next;
+      },
+    });
+
+    // 1. Arranca actualización incremental en vuelo
+    const incPromise = run(stored, false);
+    // 2. Dos refrescos manuales concurrentes mientras el incremental sigue en vuelo
+    const manual1Promise = run(stored, true);
+    const manual2Promise = run(stored, true);
+
+    releaseFirst();
+    const [incRes, manual1Res, manual2Res] = await Promise.all([
+      incPromise,
+      manual1Promise,
+      manual2Promise,
+    ]);
+
+    assert.equal(calls.length, 2);
+    assert.deepEqual(
+      calls.map((c) => c.forceFullRebuild),
+      [false, true],
+    );
+    // Incremental reutilizó snapshot (total 12); ambos manuales esperaron y coalescieron en el rebuild completo (total 13)
+    assert.equal(incRes?.report.summary.totalYtd, 12);
+    assert.equal(manual1Res?.report.summary.totalYtd, 13);
+    assert.equal(manual2Res?.report.summary.totalYtd, 13);
+    assert.equal(stored.report.summary.totalYtd, 13);
+  });
+
+  it("preserves the latest valid cache and returns the error when the queued full rebuild fails", async () => {
+    const now = new Date("2026-12-28T12:00:00-03:00");
+    const baseSummary = computeYtdSummary([], [], now);
+    const initial = {
+      schemaVersion: YTD_SCHEMA_VERSION,
+      report: {
+        configured: true,
+        viewId: null,
+        sourceType: "export" as const,
+        dataSource: "invgate" as const,
+        fetchedAt: "2026-12-28T10:00:00.000Z",
+        summary: baseSummary,
+      },
+      exportFingerprint: "/old.csv",
+      closedSnapshot: null,
+      refreshAfterMs: 0,
+    };
+    const fromIncremental = {
+      ...initial,
+      report: { ...initial.report, fetchedAt: "2026-12-28T15:00:00.000Z" },
+      exportFingerprint: "/newer.csv",
+    };
+
+    let stored = initial;
+    let calls = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const run = createReportRefreshCoordinator({
+      executeRefresh: async (_prev, forceFullRebuild) => {
+        calls += 1;
+        if (!forceFullRebuild) {
+          await firstGate;
+          return fromIncremental;
+        }
+        return {
+          report: {
+            configured: true,
+            viewId: null,
+            sourceType: "export" as const,
+            dataSource: "error" as const,
+            errorMessage: "HTTP 502",
+            fetchedAt: now.toISOString(),
+            summary: baseSummary,
+          },
+          exportFingerprint: null,
+          closedSnapshot: null,
+          refreshAfterMs: 0,
+        };
+      },
+      getLatestValid: (fallback) => stored ?? fallback,
+      persistValid: (next) => {
+        stored = next;
+      },
+    });
+
+    const incPromise = run(initial, false);
+    const manualPromise = run(initial, true);
+    releaseFirst();
+
+    const [incRes, manualRes] = await Promise.all([incPromise, manualPromise]);
+    assert.equal(calls, 2);
+    assert.equal(incRes?.exportFingerprint, "/newer.csv");
+    assert.equal(manualRes?.report.dataSource, "error");
+    assert.equal(manualRes?.report.errorMessage, "HTTP 502");
+    // Debe conservar el caché válido más reciente (el del incremental), no volver al inicial
+    assert.equal(stored.exportFingerprint, "/newer.csv");
+    assert.ok(stored.refreshAfterMs > 0);
+  });
+
+  it("still executes the queued full rebuild if the in-flight incremental rejects", async () => {
+    const now = new Date("2026-12-28T12:00:00-03:00");
+    const baseSummary = computeYtdSummary([], [], now);
+    const fullEnvelope = {
+      schemaVersion: YTD_SCHEMA_VERSION,
+      report: {
+        configured: true,
+        viewId: null,
+        sourceType: "export" as const,
+        dataSource: "invgate" as const,
+        fetchedAt: now.toISOString(),
+        summary: baseSummary,
+      },
+      exportFingerprint: "/recovered.csv",
+      closedSnapshot: null,
+      refreshAfterMs: now.getTime() + 60_000,
+    };
+
+    let stored: typeof fullEnvelope | null = null;
+    let calls = 0;
+    let rejectFirst!: (err: Error) => void;
+    const firstGate = new Promise<void>((_resolve, reject) => {
+      rejectFirst = reject;
+    });
+
+    const run = createReportRefreshCoordinator({
+      executeRefresh: async (_prev, forceFullRebuild) => {
+        calls += 1;
+        if (!forceFullRebuild) {
+          await firstGate;
+          return null;
+        }
+        return fullEnvelope;
+      },
+      getLatestValid: (fallback) => stored ?? fallback,
+      persistValid: (next) => {
+        stored = next;
+      },
+    });
+
+    const incPromise = run(null, false).catch(() => null);
+    const manualPromise = run(null, true);
+    rejectFirst(new Error("network crash"));
+
+    await incPromise;
+    const manualRes = await manualPromise;
+    assert.equal(calls, 2);
+    assert.equal(manualRes?.report.dataSource, "invgate");
+    assert.equal(manualRes?.exportFingerprint, "/recovered.csv");
+    assert.equal(stored?.exportFingerprint, "/recovered.csv");
   });
 });
