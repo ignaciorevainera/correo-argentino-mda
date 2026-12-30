@@ -1,6 +1,7 @@
 import { state } from "./state";
 import { formatToDDMMYY } from "./rotation-helper";
 import { escapeHtml } from "@lib/sanitize";
+import { getCleanBase } from "@lib/baseUrl";
 import { currentMonthYM } from "./monthLabel";
 
 interface ShiftEntry {
@@ -30,6 +31,7 @@ interface PreviewResponse {
 
 let currentMonth = "";
 let currentData: PreviewResponse | null = null;
+let previewRequestSeq = 0;
 
 const MONTH_NAMES = [
   "Enero",
@@ -89,6 +91,7 @@ function ensureModal(): HTMLDialogElement {
       <form method="dialog" class="modal-backdrop"><button>close</button></form>
     `;
     dialog.addEventListener("close", () => {
+      previewRequestSeq++;
       currentData = null;
     });
     document.body.appendChild(dialog);
@@ -97,6 +100,7 @@ function ensureModal(): HTMLDialogElement {
 }
 
 function closeModal(): void {
+  previewRequestSeq++;
   currentData = null;
   const dialog = document.getElementById(
     "overtime-preview-modal",
@@ -205,12 +209,18 @@ function renderCard(
     </div>`;
 }
 
-function generateMonthOptions(currentYear: number, currentMonth: number): string {
+function generateMonthOptions(
+  selectedYear: number,
+  selectedMonth: number,
+  referenceYear: number = new Date().getFullYear(),
+): string {
+  const startYear = Math.min(selectedYear - 1, referenceYear - 1);
+  const endYear = Math.max(selectedYear + 1, referenceYear + 1);
   let html = "";
-  for (let y = currentYear - 1; y <= currentYear; y++) {
+  for (let y = startYear; y <= endYear; y++) {
     for (let m = 1; m <= 12; m++) {
       const value = `${y}-${String(m).padStart(2, "0")}`;
-      const selected = y === currentYear && m === currentMonth;
+      const selected = y === selectedYear && m === selectedMonth;
       html += `<option value="${value}"${selected ? " selected" : ""}>${MONTH_NAMES[m - 1]} ${y}</option>`;
     }
   }
@@ -303,6 +313,8 @@ export async function selectWeekendFromCard(saturday: string): Promise<void> {
 }
 
 export async function openOvertimePreview(month?: string): Promise<void> {
+  const requestSeq = ++previewRequestSeq;
+
   if (month) {
     currentMonth = month;
   } else {
@@ -316,16 +328,21 @@ export async function openOvertimePreview(month?: string): Promise<void> {
   const dialog = ensureModal();
   const content = document.getElementById("overtime-preview-content");
   if (content) content.innerHTML = renderSkeleton();
-  dialog.showModal();
+  if (!dialog.open) {
+    dialog.showModal();
+  }
 
   try {
     const res = await fetch(
-      `/api/cronograma/overtime/preview?month=${currentMonth}`,
+      `${getCleanBase()}api/cronograma/overtime/preview?month=${currentMonth}`,
     );
+    if (requestSeq !== previewRequestSeq) return;
     if (!res.ok) throw new Error("Error al cargar");
     const data: PreviewResponse = await res.json();
+    if (requestSeq !== previewRequestSeq) return;
     renderPreview(data);
   } catch (err) {
+    if (requestSeq !== previewRequestSeq) return;
     console.error("Overtime preview error:", err);
     if (content) content.innerHTML = renderError();
     document

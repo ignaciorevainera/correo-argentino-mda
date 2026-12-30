@@ -29,12 +29,19 @@ function timeToMinutes(time: string): number {
   return h * 60 + m;
 }
 
+function formatLocalYMD(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function getSaturdaysInMonth(year: number, month: number): string[] {
   const saturdays: string[] = [];
-  const date = new Date(year, month - 1, 1);
+  const date = new Date(year, month - 1, 1, 12, 0, 0);
   while (date.getMonth() === month - 1) {
     if (date.getDay() === 6) {
-      saturdays.push(date.toISOString().slice(0, 10));
+      saturdays.push(formatLocalYMD(date));
     }
     date.setDate(date.getDate() + 1);
   }
@@ -47,7 +54,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
 
   try {
     const month = url.searchParams.get("month");
-    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+    if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
       return new Response(
         JSON.stringify({
           error: "month parameter is required and must be in YYYY-MM format",
@@ -108,7 +115,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
       const satDate = new Date(sat + "T12:00:00");
       const sunDate = new Date(satDate);
       sunDate.setDate(sunDate.getDate() + 1);
-      const sundayStr = sunDate.toISOString().slice(0, 10);
+      const sundayStr = formatLocalYMD(sunDate);
 
       grouped.set(sat, {
         startDate: sat,
